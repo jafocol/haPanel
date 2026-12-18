@@ -92,6 +92,11 @@ public class MainActivity extends Activity implements HaClient.Listener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Se muestra encima de la pantalla de bloqueo y la quita (si no tiene PIN/patrón),
+        // así al encender la pantalla aparece directamente el panel.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         buildShell();
     }
 
