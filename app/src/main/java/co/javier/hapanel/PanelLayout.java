@@ -17,6 +17,7 @@ public final class PanelLayout {
         public final String entityId;   // null en elementos especiales
         public final String customName; // puede ser null
         public final String icon;       // p. ej. "lampara"; puede ser null
+        public int span = 0;            // columnas que ocupa (0 = automático)
         /** "chart" o "frigate" para elementos especiales; null para entidades. */
         public final String special;
         /** Texto después de "chart:" o "frigate:". */
@@ -42,7 +43,8 @@ public final class PanelLayout {
     }
 
     static boolean isSpecialLine(String line) {
-        return line.startsWith("chart:") || line.startsWith("frigate:");
+        return line.startsWith("chart:") || line.startsWith("frigate:")
+                || line.startsWith("presets:");
     }
 
     public static final class Section {
@@ -54,6 +56,7 @@ public final class PanelLayout {
 
     public static final class Tab {
         public final String title;
+        public int columns = 0; // 0 = las de la configuración
         public final List<Section> sections = new ArrayList<>();
 
         Tab(String title) { this.title = title; }
@@ -83,7 +86,17 @@ public final class PanelLayout {
                 continue;
             }
             if (line.startsWith("#")) {
-                tab = new Tab(line.substring(1).trim());
+                String t = line.substring(1).trim();
+                int cols = 0;
+                int bar = t.indexOf('|');
+                if (bar > 0) {
+                    try {
+                        cols = Integer.parseInt(t.substring(bar + 1).trim());
+                    } catch (NumberFormatException ignored) { }
+                    t = t.substring(0, bar).trim();
+                }
+                tab = new Tab(t);
+                tab.columns = cols;
                 p.tabs.add(tab);
                 sec = null;
                 continue;
@@ -93,13 +106,18 @@ public final class PanelLayout {
                 int colon = line.indexOf(':');
                 parsed = new Item(line.substring(0, colon), line.substring(colon + 1).trim());
             } else {
-                String main = line;
+                String[] opts = line.split("\\|");
+                String main = opts[0].trim();
                 String icon = null;
-                int bar = line.indexOf('|');
-                if (bar > 0) {
-                    main = line.substring(0, bar).trim();
-                    icon = line.substring(bar + 1).trim().toLowerCase();
-                    if (icon.isEmpty()) icon = null;
+                int span = 0;
+                for (int k = 1; k < opts.length; k++) {
+                    String o = opts[k].trim().toLowerCase();
+                    if (o.isEmpty()) continue;
+                    try {
+                        span = Integer.parseInt(o);
+                    } catch (NumberFormatException e) {
+                        icon = o;
+                    }
                 }
                 String id = main;
                 String name = null;
@@ -111,6 +129,7 @@ public final class PanelLayout {
                 }
                 if (id.indexOf('.') <= 0 || id.contains(" ")) continue;
                 parsed = new Item(id, name, icon);
+                parsed.span = span;
             }
             if (tab == null) {
                 tab = new Tab("Inicio");

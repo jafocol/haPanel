@@ -3,6 +3,7 @@ package co.javier.hapanel;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -13,8 +14,34 @@ import android.view.View;
 /** Iconos dibujados a mano (no dependen de las fuentes de emoji de Android 5). */
 public class IconView extends View {
 
-    public static final int LAMP = 0, PLAY = 1, PAUSE = 2, PREV = 3, NEXT = 4,
+    // Controles de música
+    public static final int PLAY = 1, PAUSE = 2, PREV = 3, NEXT = 4,
             VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8;
+    // Luces
+    public static final int LAMP = 0, CHANDELIER = 20, FLUSH = 21, GLOBE = 22, TABLE = 23,
+            DESK = 24, WALL = 25, LANTERN = 26, STAIRS = 27, RECESSED = 28, PATH = 29,
+            MOTION = 30, GRILL = 31;
+
+    /** Nombre usado en el diseño ("| techo") → tipo de icono. -1 si no es una luz. */
+    public static int lightType(String name) {
+        if (name == null) return -1;
+        switch (name) {
+            case "lampara": case "lámpara": case "colgante": case "lamp": return LAMP;
+            case "techo": case "arana": case "araña": return CHANDELIER;
+            case "plafon": case "plafón": return FLUSH;
+            case "globo": case "habitacion": case "habitación": return GLOBE;
+            case "mesa": case "mesita": return TABLE;
+            case "escritorio": return DESK;
+            case "pared": case "aplique": return WALL;
+            case "farol": case "balcon": case "balcón": return LANTERN;
+            case "escalera": return STAIRS;
+            case "empotrada": case "spot": return RECESSED;
+            case "camino": case "salida": return PATH;
+            case "movimiento": case "corredor": return MOTION;
+            case "parrilla": case "bbq": return GRILL;
+            default: return -1;
+        }
+    }
 
     private int type;
     private boolean on;
@@ -23,6 +50,9 @@ public class IconView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final RectF rect = new RectF();
+
+    private static final int BULB_ON = Color.parseColor("#FFF3C4");
+    private static final int BULB_OFF = Color.parseColor("#5F6368");
 
     public IconView(Context c, int type) {
         super(c);
@@ -47,16 +77,18 @@ public class IconView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        float w = getWidth(), h = getHeight();
+        float w = getWidth() - getPaddingLeft() - getPaddingRight();
+        float h = getHeight() - getPaddingTop() - getPaddingBottom();
         float s = Math.min(w, h) / 100f; // dibujo en una caja de 100 x 100
         c.save();
-        c.translate((w - 100 * s) / 2f, (h - 100 * s) / 2f);
+        c.translate(getPaddingLeft() + (w - 100 * s) / 2f, getPaddingTop() + (h - 100 * s) / 2f);
         c.scale(s, s);
+        stroke.setPathEffect(null);
+        fill.setShader(null);
         stroke.setColor(color);
         fill.setColor(color);
         stroke.setStrokeWidth(7);
         switch (type) {
-            case LAMP: drawLamp(c); break;
             case PLAY: drawPlay(c, 34); break;
             case PAUSE: drawPause(c); break;
             case PLAY_PAUSE: if (on) drawPause(c); else drawPlay(c, 34); break;
@@ -65,62 +97,348 @@ public class IconView extends View {
             case VOL_DOWN: drawSpeaker(c, 1); break;
             case VOL_UP: drawSpeaker(c, 2); break;
             case POWER: drawPower(c); break;
-            default: break;
+            default: drawLight(c); break;
         }
         c.restore();
     }
 
-    /** Lámpara colgante de techo; encendida: bombillo brillante, cono de luz y rayos. */
-    private void drawLamp(Canvas c) {
-        int body = on ? Color.parseColor("#3A2A0A") : Color.parseColor("#9AA0A6");
-        if (on) {
-            // Cono de luz
-            path.reset();
-            path.moveTo(24, 62);
-            path.lineTo(76, 62);
-            path.lineTo(96, 100);
-            path.lineTo(4, 100);
-            path.close();
-            fill.setShader(new RadialGradient(50, 64, 50,
-                    Color.argb(150, 255, 250, 210), Color.argb(0, 255, 250, 210),
-                    Shader.TileMode.CLAMP));
-            c.drawPath(path, fill);
-            fill.setShader(null);
-        }
-        // Cable y florón
-        stroke.setColor(body);
-        stroke.setStrokeWidth(3.5f);
-        c.drawLine(50, 0, 50, 24, stroke);
-        fill.setColor(body);
-        rect.set(43, 22, 57, 31);
-        c.drawRoundRect(rect, 3, 3, fill);
-        // Pantalla (domo)
-        path.reset();
-        path.moveTo(18, 62);
-        path.cubicTo(18, 36, 82, 36, 82, 62);
-        path.close();
-        c.drawPath(path, fill);
-        // Borde inferior
-        stroke.setStrokeWidth(4);
-        c.drawLine(16, 62, 84, 62, stroke);
-        // Bombillo
-        if (on) {
-            fill.setShader(new RadialGradient(50, 67, 16,
-                    Color.WHITE, Color.parseColor("#FFE082"), Shader.TileMode.CLAMP));
-            c.drawCircle(50, 67, 10, fill);
-            fill.setShader(null);
-            stroke.setColor(Color.parseColor("#FFF8E1"));
-            stroke.setStrokeWidth(3.5f);
-            c.drawLine(50, 82, 50, 92, stroke);
-            c.drawLine(36, 78, 29, 86, stroke);
-            c.drawLine(64, 78, 71, 86, stroke);
-        } else {
-            fill.setColor(Color.parseColor("#5F6368"));
-            c.drawCircle(50, 66, 8, fill);
-        }
-        fill.setColor(color);
-        stroke.setColor(color);
+    // ------------------------------------------------------------------ luces
+
+    private int body() {
+        return on ? Color.parseColor("#3A2A0A") : Color.parseColor("#9AA0A6");
     }
+
+    /** Resplandor circular amarillo detrás de una fuente de luz. */
+    private void glow(Canvas c, float cx, float cy, float r) {
+        if (!on) return;
+        fill.setShader(new RadialGradient(cx, cy, r,
+                Color.argb(200, 255, 248, 200), Color.argb(0, 255, 248, 200),
+                Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r, fill);
+        fill.setShader(null);
+    }
+
+    /** Cono de luz hacia abajo desde (x1..x2, y) hasta el borde inferior. */
+    private void cone(Canvas c, float x1, float x2, float y, float spread) {
+        if (!on) return;
+        path.reset();
+        path.moveTo(x1, y);
+        path.lineTo(x2, y);
+        path.lineTo(x2 + spread, 100);
+        path.lineTo(x1 - spread, 100);
+        path.close();
+        fill.setShader(new android.graphics.LinearGradient(0, y, 0, 100,
+                Color.argb(150, 255, 248, 200), Color.argb(0, 255, 248, 200),
+                Shader.TileMode.CLAMP));
+        c.drawPath(path, fill);
+        fill.setShader(null);
+    }
+
+    private void bulb(Canvas c, float cx, float cy, float r) {
+        fill.setColor(on ? BULB_ON : BULB_OFF);
+        c.drawCircle(cx, cy, r, fill);
+    }
+
+    private void rays(Canvas c, float cx, float cy, float r1, float r2, int count, float from, float to) {
+        if (!on) return;
+        stroke.setColor(Color.parseColor("#FFF8E1"));
+        stroke.setStrokeWidth(3.5f);
+        for (int i = 0; i < count; i++) {
+            double a = Math.toRadians(from + (to - from) * i / Math.max(1, count - 1));
+            c.drawLine(cx + (float) Math.cos(a) * r1, cy + (float) Math.sin(a) * r1,
+                    cx + (float) Math.cos(a) * r2, cy + (float) Math.sin(a) * r2, stroke);
+        }
+    }
+
+    private void drawLight(Canvas c) {
+        int b = body();
+        stroke.setColor(b);
+        fill.setColor(b);
+        switch (type) {
+            case CHANDELIER: {
+                cone(c, 14, 86, 52, 8);
+                stroke.setStrokeWidth(4);
+                c.drawLine(22, 8, 78, 8, stroke);
+                float[] xs = {24, 50, 76};
+                for (float x : xs) {
+                    stroke.setColor(b);
+                    stroke.setStrokeWidth(3);
+                    c.drawLine(x, 8, x, 30, stroke);
+                    glow(c, x, 50, 16);
+                    fill.setColor(b);
+                    path.reset();
+                    path.moveTo(x - 13, 48);
+                    path.cubicTo(x - 13, 30, x + 13, 30, x + 13, 48);
+                    path.close();
+                    c.drawPath(path, fill);
+                    bulb(c, x, 51, 5);
+                }
+                break;
+            }
+            case FLUSH: {
+                cone(c, 20, 80, 46, 10);
+                stroke.setStrokeWidth(4);
+                c.drawLine(10, 20, 90, 20, stroke);
+                glow(c, 50, 40, 34);
+                fill.setColor(on ? BULB_ON : b);
+                rect.set(18, 4, 82, 48);
+                c.drawArc(rect, 0, 180, true, fill);
+                stroke.setColor(b);
+                stroke.setStrokeWidth(4);
+                c.drawArc(rect, 0, 180, true, stroke);
+                rays(c, 50, 30, 26, 36, 5, 40, 140);
+                break;
+            }
+            case GLOBE: {
+                stroke.setStrokeWidth(3.5f);
+                c.drawLine(50, 0, 50, 26, stroke);
+                rect.set(42, 22, 58, 32);
+                c.drawRoundRect(rect, 3, 3, fill);
+                glow(c, 50, 58, 44);
+                fill.setColor(on ? BULB_ON : Color.parseColor("#3C4043"));
+                c.drawCircle(50, 58, 25, fill);
+                stroke.setColor(b);
+                stroke.setStrokeWidth(4);
+                c.drawCircle(50, 58, 25, stroke);
+                // Filamento
+                stroke.setColor(on ? Color.parseColor("#FFB300") : b);
+                stroke.setStrokeWidth(3);
+                path.reset();
+                path.moveTo(42, 60);
+                path.quadTo(46, 50, 50, 60);
+                path.quadTo(54, 50, 58, 60);
+                c.drawPath(path, stroke);
+                break;
+            }
+            case TABLE: {
+                cone(c, 26, 74, 56, 6);
+                glow(c, 50, 56, 26);
+                fill.setColor(b);
+                path.reset();
+                path.moveTo(32, 18);
+                path.lineTo(68, 18);
+                path.lineTo(80, 56);
+                path.lineTo(20, 56);
+                path.close();
+                c.drawPath(path, fill);
+                stroke.setStrokeWidth(5);
+                c.drawLine(50, 56, 50, 84, stroke);
+                rect.set(30, 82, 70, 94);
+                c.drawOval(rect, fill);
+                break;
+            }
+            case DESK: {
+                // Base y brazo articulado
+                rect.set(14, 86, 48, 96);
+                c.drawRoundRect(rect, 4, 4, fill);
+                stroke.setStrokeWidth(5);
+                c.drawLine(30, 88, 40, 56, stroke);
+                c.drawLine(40, 56, 62, 34, stroke);
+                fill.setColor(b);
+                c.drawCircle(40, 56, 5, fill);
+                // Cabeza inclinada
+                c.save();
+                c.rotate(35, 70, 36);
+                if (on) {
+                    path.reset();
+                    path.moveTo(60, 44);
+                    path.lineTo(82, 44);
+                    path.lineTo(100, 110);
+                    path.lineTo(44, 110);
+                    path.close();
+                    fill.setShader(new android.graphics.LinearGradient(0, 44, 0, 100,
+                            Color.argb(160, 255, 248, 200), Color.argb(0, 255, 248, 200),
+                            Shader.TileMode.CLAMP));
+                    c.drawPath(path, fill);
+                    fill.setShader(null);
+                }
+                fill.setColor(b);
+                path.reset();
+                path.moveTo(62, 26);
+                path.lineTo(78, 26);
+                path.lineTo(86, 44);
+                path.lineTo(56, 44);
+                path.close();
+                c.drawPath(path, fill);
+                bulb(c, 71, 46, 5);
+                c.restore();
+                break;
+            }
+            case WALL: {
+                glow(c, 50, 50, 46);
+                rect.set(22, 24, 78, 76);
+                c.drawRoundRect(rect, 26, 26, fill);
+                fill.setColor(on ? BULB_ON : Color.parseColor("#3C4043"));
+                rect.set(30, 32, 70, 68);
+                c.drawOval(rect, fill);
+                stroke.setColor(b);
+                stroke.setStrokeWidth(3);
+                c.drawLine(30, 44, 70, 44, stroke);
+                c.drawLine(28, 50, 72, 50, stroke);
+                c.drawLine(30, 56, 70, 56, stroke);
+                c.drawLine(50, 32, 50, 68, stroke);
+                break;
+            }
+            case LANTERN: {
+                stroke.setStrokeWidth(4);
+                c.drawLine(12, 14, 12, 40, stroke);
+                c.drawLine(12, 22, 40, 22, stroke);
+                c.drawLine(40, 22, 40, 30, stroke);
+                glow(c, 50, 54, 36);
+                fill.setColor(b);
+                path.reset();
+                path.moveTo(26, 34);
+                path.lineTo(74, 34);
+                path.lineTo(50, 22);
+                path.close();
+                c.drawPath(path, fill);
+                fill.setColor(on ? BULB_ON : Color.parseColor("#3C4043"));
+                rect.set(32, 34, 68, 76);
+                c.drawRect(rect, fill);
+                stroke.setColor(b);
+                stroke.setStrokeWidth(4);
+                c.drawRect(rect, stroke);
+                c.drawLine(50, 34, 50, 76, stroke);
+                fill.setColor(b);
+                rect.set(26, 76, 74, 84);
+                c.drawRoundRect(rect, 2, 2, fill);
+                break;
+            }
+            case STAIRS: {
+                if (on) {
+                    float[][] lights = {{24, 74}, {44, 58}, {64, 42}};
+                    for (float[] p : lights) glow(c, p[0], p[1], 14);
+                }
+                stroke.setStrokeWidth(6);
+                path.reset();
+                path.moveTo(8, 92);
+                path.lineTo(8, 80);
+                path.lineTo(28, 80);
+                path.lineTo(28, 64);
+                path.lineTo(48, 64);
+                path.lineTo(48, 48);
+                path.lineTo(68, 48);
+                path.lineTo(68, 32);
+                path.lineTo(88, 32);
+                path.lineTo(88, 92);
+                c.drawPath(path, stroke);
+                fill.setColor(on ? BULB_ON : BULB_OFF);
+                c.drawCircle(18, 74, 3.5f, fill);
+                c.drawCircle(38, 58, 3.5f, fill);
+                c.drawCircle(58, 42, 3.5f, fill);
+                c.drawCircle(78, 26, 3.5f, fill);
+                break;
+            }
+            case RECESSED: {
+                float[] xs = {22, 50, 78};
+                for (float x : xs) cone(c, x - 7, x + 7, 26, 6);
+                stroke.setStrokeWidth(4);
+                c.drawLine(6, 20, 94, 20, stroke);
+                for (float x : xs) {
+                    fill.setColor(b);
+                    rect.set(x - 9, 20, x + 9, 27);
+                    c.drawRoundRect(rect, 2, 2, fill);
+                    fill.setColor(on ? BULB_ON : BULB_OFF);
+                    rect.set(x - 6, 25, x + 6, 29);
+                    c.drawOval(rect, fill);
+                }
+                break;
+            }
+            case PATH: {
+                // Luces del camino
+                float[] xs = {16, 50, 84};
+                for (float x : xs) glow(c, x, 86, 13);
+                stroke.setStrokeWidth(3);
+                stroke.setPathEffect(new DashPathEffect(new float[]{8, 6}, 0));
+                c.drawLine(4, 94, 96, 94, stroke);
+                stroke.setPathEffect(null);
+                for (float x : xs) {
+                    fill.setColor(on ? BULB_ON : BULB_OFF);
+                    c.drawCircle(x, 86, 4, fill);
+                }
+                drawWalker(c, b, 0);
+                // Flecha de salida
+                stroke.setColor(b);
+                stroke.setStrokeWidth(5);
+                c.drawLine(74, 30, 92, 30, stroke);
+                c.drawLine(84, 22, 92, 30, stroke);
+                c.drawLine(84, 38, 92, 30, stroke);
+                break;
+            }
+            case MOTION: {
+                glow(c, 46, 50, 44);
+                drawWalker(c, b, -8);
+                stroke.setColor(b);
+                stroke.setStrokeWidth(4);
+                rect.set(56, 22, 84, 62);
+                c.drawArc(rect, -50, 100, false, stroke);
+                rect.set(60, 12, 98, 72);
+                c.drawArc(rect, -50, 100, false, stroke);
+                break;
+            }
+            case GRILL: {
+                if (on) {
+                    fill.setColor(Color.parseColor("#FF9100"));
+                    for (int i = 0; i < 3; i++) {
+                        float x = 34 + i * 16;
+                        path.reset();
+                        path.moveTo(x - 6, 40);
+                        path.quadTo(x - 8, 26, x, 14);
+                        path.quadTo(x + 8, 26, x + 6, 40);
+                        path.close();
+                        c.drawPath(path, fill);
+                    }
+                    fill.setColor(Color.parseColor("#FFEA00"));
+                    for (int i = 0; i < 3; i++) {
+                        float x = 34 + i * 16;
+                        c.drawCircle(x, 34, 4, fill);
+                    }
+                }
+                stroke.setColor(b);
+                stroke.setStrokeWidth(4);
+                c.drawLine(16, 44, 84, 44, stroke);
+                fill.setColor(b);
+                rect.set(18, 26, 82, 72);
+                c.drawArc(rect, 0, 180, true, fill);
+                stroke.setStrokeWidth(4);
+                c.drawLine(34, 70, 26, 94, stroke);
+                c.drawLine(66, 70, 74, 94, stroke);
+                break;
+            }
+            default: { // LAMP: lámpara colgante
+                cone(c, 24, 76, 62, 20);
+                stroke.setStrokeWidth(3.5f);
+                c.drawLine(50, 0, 50, 24, stroke);
+                rect.set(43, 22, 57, 31);
+                c.drawRoundRect(rect, 3, 3, fill);
+                path.reset();
+                path.moveTo(18, 62);
+                path.cubicTo(18, 36, 82, 36, 82, 62);
+                path.close();
+                c.drawPath(path, fill);
+                stroke.setStrokeWidth(4);
+                c.drawLine(16, 62, 84, 62, stroke);
+                glow(c, 50, 67, 18);
+                bulb(c, 50, 67, on ? 10 : 8);
+                rays(c, 50, 67, 16, 26, 3, 60, 120);
+                break;
+            }
+        }
+    }
+
+    private void drawWalker(Canvas c, int b, float dx) {
+        stroke.setColor(b);
+        fill.setColor(b);
+        stroke.setStrokeWidth(6);
+        c.drawCircle(46 + dx, 16, 7, fill);
+        c.drawLine(44 + dx, 26, 38 + dx, 50, stroke);
+        c.drawLine(38 + dx, 50, 28 + dx, 72, stroke);
+        c.drawLine(38 + dx, 50, 52 + dx, 70, stroke);
+        c.drawLine(43 + dx, 32, 30 + dx, 42, stroke);
+        c.drawLine(43 + dx, 32, 56 + dx, 40, stroke);
+    }
+
+    // ------------------------------------------------------------------ música
 
     private void drawPlay(Canvas c, float left) {
         path.reset();

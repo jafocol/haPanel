@@ -189,10 +189,7 @@ public final class EntityUi {
 
     /** Se dibuja como lámpara: luces, o cualquier entidad marcada "| lampara" en el diseño. */
     public static boolean isLamp(String entityId, String icon) {
-        if (icon != null) {
-            return icon.startsWith("lampara") || icon.startsWith("lámpara")
-                    || icon.equals("techo") || icon.equals("lamp");
-        }
+        if (icon != null) return IconView.lightType(icon) >= 0;
         return "light".equals(domain(entityId));
     }
 
