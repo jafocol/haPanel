@@ -15,11 +15,23 @@ android {
         versionName '1.0'
     }
 
+    // Llave de firma fija: así cada versión nueva se instala encima de la anterior
+    signingConfigs {
+        panel {
+            storeFile file('hapanel.keystore')
+            storePassword 'hapanel123'
+            keyAlias 'hapanel'
+            keyPassword 'hapanel123'
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
-            // Firmado con la clave debug para poder instalarlo directamente
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.panel
+        }
+        debug {
+            signingConfig signingConfigs.panel
         }
     }
 
