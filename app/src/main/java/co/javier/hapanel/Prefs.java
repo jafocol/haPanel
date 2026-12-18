@@ -3,9 +3,6 @@ package co.javier.hapanel;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /** Configuración guardada en la tablet. */
 public final class Prefs {
     private static final String FILE = "hapanel";
@@ -16,20 +13,23 @@ public final class Prefs {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
     }
 
-    public static String url(Context c) { return sp(c).getString("url", ""); }
+    public static String url(Context c) { return sp(c).getString("url", DefaultLayout.URL); }
     public static String token(Context c) { return sp(c).getString("token", ""); }
-    public static int columns(Context c) { return sp(c).getInt("columns", 4); }
+    public static int columns(Context c) { return sp(c).getInt("columns", 5); }
     public static boolean keepScreenOn(Context c) { return sp(c).getBoolean("keep_on", true); }
     public static boolean startOnBoot(Context c) { return sp(c).getBoolean("boot", true); }
 
-    public static List<String> entities(Context c) {
-        String raw = sp(c).getString("entities", "");
-        List<String> out = new ArrayList<>();
-        for (String s : raw.split(",")) {
-            s = s.trim();
-            if (!s.isEmpty()) out.add(s);
-        }
-        return out;
+    /** Diseño del panel en texto; si nunca se ha cambiado, el predeterminado. */
+    public static String layout(Context c) {
+        return sp(c).getString("layout", DefaultLayout.TEXT);
+    }
+
+    public static void saveLayout(Context c, String text) {
+        sp(c).edit().putString("layout", text).apply();
+    }
+
+    public static void resetLayout(Context c) {
+        sp(c).edit().remove("layout").apply();
     }
 
     public static void saveConnection(Context c, String url, String token, int columns,
@@ -41,15 +41,6 @@ public final class Prefs {
                 .putBoolean("keep_on", keepOn)
                 .putBoolean("boot", boot)
                 .apply();
-    }
-
-    public static void saveEntities(Context c, List<String> ids) {
-        StringBuilder sb = new StringBuilder();
-        for (String id : ids) {
-            if (sb.length() > 0) sb.append(',');
-            sb.append(id);
-        }
-        sp(c).edit().putString("entities", sb.toString()).apply();
     }
 
     public static boolean isConfigured(Context c) {

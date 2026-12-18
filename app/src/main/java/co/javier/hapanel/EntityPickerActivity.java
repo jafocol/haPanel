@@ -60,7 +60,7 @@ public class EntityPickerActivity extends Activity implements HaClient.Listener 
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setTitle("Elegir entidades");
-        selected.addAll(Prefs.entities(this));
+        selected.addAll(PanelLayout.parse(Prefs.layout(this)).entityIds());
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -90,7 +90,8 @@ public class EntityPickerActivity extends Activity implements HaClient.Listener 
         save.setText("Guardar selección");
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Prefs.saveEntities(EntityPickerActivity.this, new ArrayList<>(selected));
+                Prefs.saveLayout(EntityPickerActivity.this, PanelLayout.mergeSelection(
+                        Prefs.layout(EntityPickerActivity.this), new ArrayList<>(selected)));
                 Toast.makeText(EntityPickerActivity.this,
                         selected.size() + " entidades guardadas", Toast.LENGTH_SHORT).show();
                 finish();

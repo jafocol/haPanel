@@ -44,7 +44,7 @@ public final class EntityUi {
             case "script": return "📜";
             case "automation": return "🤖";
             case "button":
-            case "input_button": return "👆";
+            case "input_button": return entityId.contains("preajuste") ? "📻" : "👆";
             case "media_player": return "🎵";
             case "climate": return "🌡";
             case "camera": return "📷";
@@ -86,6 +86,8 @@ public final class EntityUi {
         String d = domain(entityId);
 
         if ("unavailable".equals(st)) return "No disponible";
+        if ("button".equals(d) || "input_button".equals(d) || "scene".equals(d)) return "Tocar";
+        if ("script".equals(d)) return "on".equals(st) ? "Ejecutando…" : "Tocar";
         if ("unknown".equals(st)) return "Desconocido";
 
         if ("light".equals(d) && "on".equals(st) && a != null && a.has("brightness")) {
@@ -183,6 +185,42 @@ public final class EntityUi {
             case "device_tracker": return "home".equals(st);
             default: return "on".equals(st);
         }
+    }
+
+    /** Activo que debe verse en rojo (detecciones, humo, alarmas). */
+    public static boolean isAlert(String entityId, JSONObject state) {
+        if (state == null || !"binary_sensor".equals(domain(entityId))) return false;
+        JSONObject a = state.optJSONObject("attributes");
+        String dc = a == null ? "" : a.optString("device_class", "");
+        switch (dc) {
+            case "occupancy": case "motion": case "presence":
+            case "smoke": case "gas": case "problem": case "safety": case "moisture":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** Texto de un reproductor: lo que suena y el volumen. */
+    public static String mediaText(JSONObject state) {
+        if (state == null) return "—";
+        String st = state.optString("state");
+        JSONObject a = state.optJSONObject("attributes");
+        StringBuilder sb = new StringBuilder();
+        if (a != null && ("playing".equals(st) || "paused".equals(st))) {
+            String title = a.optString("media_title", "");
+            String artist = a.optString("media_artist", "");
+            if (title.isEmpty()) title = a.optString("media_channel", "");
+            sb.append("playing".equals(st) ? "▶ " : "⏸ ");
+            sb.append(title.isEmpty() ? translate(st) : title);
+            if (!artist.isEmpty()) sb.append(" — ").append(artist);
+        } else {
+            sb.append("unavailable".equals(st) ? "No disponible" : translate(st));
+        }
+        if (a != null && a.has("volume_level") && !"off".equals(st)) {
+            sb.append("  ·  🔈 ").append(Math.round(a.optDouble("volume_level", 0) * 100)).append("%");
+        }
+        return sb.toString();
     }
 
     /** ¿Responde al toque? */

@@ -73,6 +73,15 @@ public class SettingsActivity extends Activity {
         });
         box.addView(pick);
 
+        Button edit = new Button(this);
+        edit.setText("Editar diseño (pestañas, secciones, nombres)…");
+        edit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (save()) startActivity(new Intent(SettingsActivity.this, LayoutEditorActivity.class));
+            }
+        });
+        box.addView(edit);
+
         Button done = new Button(this);
         done.setText("Guardar y volver al panel");
         done.setOnClickListener(new View.OnClickListener() {

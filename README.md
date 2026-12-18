@@ -7,6 +7,21 @@ Home Assistant con un token de larga duración y muestra baldosas en tiempo real
 
 ## Qué hace
 
+Viene **precargado con el panel de Javier** (HA en `http://192.168.1.8:8123`) en
+cuatro pestañas: **💡 Luces** (Quye, exterior y parqueadero, Fiba), **🎵 Música**
+(Equipo sala, Yamaha Quye, Radio Fiba con botones ⏻ ⏮ ⏯ ⏭ 🔉 🔊 y emisoras),
+**📷 Frigate** (imagen de las cámaras cada 10 s, detecciones, interruptores de
+detección y grabación) y **⛅ Clima** (termómetros, humedad, presión, viento, lluvia).
+Arriba: reloj, fecha, clima y temperatura exterior/interior.
+
+El diseño se cambia en la tablet: mantén pulsado ⚙ → *Editar diseño*. Formato:
+
+```
+# Pestaña
+## Sección
+switch.interruptor_interior_interruptor_1 = Sala
+```
+
 - Reloj y fecha grandes arriba, estado de la conexión (● verde / ○ rojo).
 - Baldosas por entidad con icono, nombre, estado traducido y unidades.
 - **Toque**: encender/apagar luces, enchufes, ventiladores, `input_boolean`,
@@ -15,6 +30,7 @@ Home Assistant con un token de larga duración y muestra baldosas en tiempo real
 - **Pulsación larga en una luz**: control deslizante de brillo.
 - Sensores (temperatura, humedad, potencia, batería, puertas, movimiento…),
   clima, tiempo, personas: solo lectura.
+- Toque en una cámara: pantalla completa, actualizándose cada 2 s.
 - Pantalla completa, pantalla siempre encendida y arranque automático al
   encender la tablet (las dos cosas se pueden desactivar).
 - Reconexión automática si se cae el WiFi o se reinicia Home Assistant.
