@@ -8,6 +8,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
@@ -31,6 +33,11 @@ public class HaClient {
         void onAuthFailed(String message);
     }
 
+    /** Respuesta de un comando enviado con {@link #command}. Llega en el hilo principal. */
+    public interface ResultCallback {
+        void onResult(boolean success, Object result, String error);
+    }
+
     private static final String TAG = "HaClient";
 
     private final OkHttpClient http;
@@ -45,6 +52,8 @@ public class HaClient {
     private int getStatesId = -1;
     private boolean closedByUser = false;
     private boolean authFailed = false;
+    private volatile boolean authed = false;
+    private final Map<Integer, ResultCallback> pending = new HashMap<>();
     private long retryDelayMs = 2000;
 
     /**
@@ -79,7 +88,10 @@ public class HaClient {
         open();
     }
 
+    public boolean isReady() { return authed; }
+
     private void open() {
+        authed = false;
         postStatus("Conectando…", false);
         Request req;
         try {
@@ -121,6 +133,7 @@ public class HaClient {
                 }
                 case "auth_ok": {
                     retryDelayMs = 2000;
+                    authed = true;
                     postStatus("Conectado", true);
                     synchronized (this) {
                         getStatesId = nextId++;
@@ -150,6 +163,22 @@ public class HaClient {
                     break;
                 }
                 case "result": {
+                    final ResultCallback cb;
+                    synchronized (this) {
+                        cb = pending.remove(msg.optInt("id"));
+                    }
+                    if (cb != null) {
+                        final boolean ok = msg.optBoolean("success");
+                        final Object res = msg.opt("result");
+                        JSONObject err = msg.optJSONObject("error");
+                        final String errText = err == null ? null : err.optString("message");
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                if (!closedByUser) cb.onResult(ok, res, errText);
+                            }
+                        });
+                        break;
+                    }
                     if (msg.optInt("id") == getStatesId && msg.optBoolean("success")) {
                         final JSONArray arr = msg.optJSONArray("result");
                         if (arr != null) {
@@ -186,10 +215,36 @@ public class HaClient {
         }
     }
 
+    /**
+     * Envía un comando cualquiera de la API WebSocket (sin "id": se agrega aquí).
+     * Si no hay conexión, el callback recibe success=false.
+     */
+    public void command(JSONObject msg, final ResultCallback cb) {
+        boolean sent = false;
+        synchronized (this) {
+            if (ws != null && authed) {
+                try {
+                    int id = nextId++;
+                    msg.put("id", id);
+                    if (cb != null) pending.put(id, cb);
+                    sent = ws.send(msg.toString());
+                    if (!sent && cb != null) pending.remove(id);
+                } catch (JSONException e) {
+                    Log.w(TAG, "command", e);
+                }
+            }
+        }
+        if (!sent && cb != null) {
+            main.post(new Runnable() {
+                @Override public void run() { cb.onResult(false, null, "Sin conexión"); }
+            });
+        }
+    }
+
     /** Llama un servicio, p. ej. ("light", "toggle", "light.sala", null). */
     public synchronized void callService(String domain, String service, String entityId,
                                          JSONObject extraData) {
-        if (ws == null) return;
+        if (ws == null || !authed) return;
         try {
             JSONObject m = new JSONObject();
             m.put("id", nextId++);

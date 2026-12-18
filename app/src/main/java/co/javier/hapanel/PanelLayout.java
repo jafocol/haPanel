@@ -14,13 +14,35 @@ import java.util.Map;
 public final class PanelLayout {
 
     public static final class Item {
-        public final String entityId;
+        public final String entityId;   // null en elementos especiales
         public final String customName; // puede ser null
+        public final String icon;       // p. ej. "lampara"; puede ser null
+        /** "chart" o "frigate" para elementos especiales; null para entidades. */
+        public final String special;
+        /** Texto después de "chart:" o "frigate:". */
+        public final String args;
 
-        Item(String entityId, String customName) {
+        Item(String entityId, String customName, String icon) {
             this.entityId = entityId;
             this.customName = customName;
+            this.icon = icon;
+            this.special = null;
+            this.args = null;
         }
+
+        Item(String special, String args) {
+            this.entityId = null;
+            this.customName = null;
+            this.icon = null;
+            this.special = special;
+            this.args = args;
+        }
+
+        public boolean isSpecial() { return special != null; }
+    }
+
+    static boolean isSpecialLine(String line) {
+        return line.startsWith("chart:") || line.startsWith("frigate:");
     }
 
     public static final class Section {
@@ -66,15 +88,30 @@ public final class PanelLayout {
                 sec = null;
                 continue;
             }
-            String id = line;
-            String name = null;
-            int eq = line.indexOf('=');
-            if (eq > 0) {
-                id = line.substring(0, eq).trim();
-                name = line.substring(eq + 1).trim();
-                if (name.isEmpty()) name = null;
+            Item parsed;
+            if (isSpecialLine(line)) {
+                int colon = line.indexOf(':');
+                parsed = new Item(line.substring(0, colon), line.substring(colon + 1).trim());
+            } else {
+                String main = line;
+                String icon = null;
+                int bar = line.indexOf('|');
+                if (bar > 0) {
+                    main = line.substring(0, bar).trim();
+                    icon = line.substring(bar + 1).trim().toLowerCase();
+                    if (icon.isEmpty()) icon = null;
+                }
+                String id = main;
+                String name = null;
+                int eq = main.indexOf('=');
+                if (eq > 0) {
+                    id = main.substring(0, eq).trim();
+                    name = main.substring(eq + 1).trim();
+                    if (name.isEmpty()) name = null;
+                }
+                if (id.indexOf('.') <= 0 || id.contains(" ")) continue;
+                parsed = new Item(id, name, icon);
             }
-            if (id.indexOf('.') <= 0 || id.contains(" ")) continue;
             if (tab == null) {
                 tab = new Tab("Inicio");
                 p.tabs.add(tab);
@@ -83,7 +120,7 @@ public final class PanelLayout {
                 sec = new Section("");
                 tab.sections.add(sec);
             }
-            sec.items.add(new Item(id, name));
+            sec.items.add(parsed);
         }
         // Quita pestañas vacías
         List<Tab> keep = new ArrayList<>();
@@ -98,7 +135,7 @@ public final class PanelLayout {
         Map<String, Boolean> seen = new LinkedHashMap<>();
         for (Tab t : tabs)
             for (Section s : t.sections)
-                for (Item i : s.items) seen.put(i.entityId, true);
+                for (Item i : s.items) if (!i.isSpecial()) seen.put(i.entityId, true);
         return new ArrayList<>(seen.keySet());
     }
 
@@ -127,10 +164,13 @@ public final class PanelLayout {
                 continue;
             }
             if (line.isEmpty() || line.startsWith("//")) continue;
-            int eq = line.indexOf('=');
-            String id = (eq > 0 ? line.substring(0, eq) : line).trim();
-            if (!pending.contains(id)) continue;
-            pending.remove(id);
+            if (!isSpecialLine(line)) {
+                String main = line.indexOf('|') > 0 ? line.substring(0, line.indexOf('|')) : line;
+                int eq = main.indexOf('=');
+                String id = (eq > 0 ? main.substring(0, eq) : main).trim();
+                if (!pending.contains(id)) continue;
+                pending.remove(id);
+            }
             if (!tabEmitted && tabHeader != null) {
                 if (out.length() > 0) out.append('\n');
                 out.append(tabHeader).append('\n');

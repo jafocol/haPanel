@@ -47,7 +47,17 @@ public class CameraLoader {
             if (a != null) path = a.optString("entity_picture", null);
         }
         if (path == null || path.isEmpty()) path = "/api/camera_proxy/" + entityId;
-        String url = path.startsWith("http") ? path : base + path;
+        loadUrl(path, maxWidth, target);
+    }
+
+    /** URL absoluta de una ruta de HA ("/api/..."). */
+    public String absolute(String path) {
+        return path.startsWith("http") ? path : base + path;
+    }
+
+    /** Descarga cualquier imagen de HA (ruta "/api/..." o URL completa). */
+    public void loadUrl(String path, final int maxWidth, final Target target) {
+        String url = absolute(path);
         // Evita que algún caché intermedio devuelva la misma imagen
         url += (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
 

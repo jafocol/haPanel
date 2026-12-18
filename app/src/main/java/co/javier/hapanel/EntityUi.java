@@ -187,6 +187,47 @@ public final class EntityUi {
         }
     }
 
+    /** Se dibuja como lámpara: luces, o cualquier entidad marcada "| lampara" en el diseño. */
+    public static boolean isLamp(String entityId, String icon) {
+        if (icon != null) {
+            return icon.startsWith("lampara") || icon.startsWith("lámpara")
+                    || icon.equals("techo") || icon.equals("lamp");
+        }
+        return "light".equals(domain(entityId));
+    }
+
+    public static String frigateLabel(String label) {
+        switch (label) {
+            case "person": return "Persona";
+            case "car": return "Carro";
+            case "motorcycle": return "Moto";
+            case "bicycle": return "Bicicleta";
+            case "dog": return "Perro";
+            case "cat": return "Gato";
+            case "bird": return "Pájaro";
+            case "horse": return "Caballo";
+            case "cow": return "Vaca";
+            case "truck": return "Camión";
+            case "bus": return "Bus";
+            case "face": return "Rostro";
+            case "license_plate": return "Placa";
+            case "package": return "Paquete";
+            default: return label.isEmpty() ? "Detección" : label;
+        }
+    }
+
+    public static String frigateEmoji(String label) {
+        switch (label) {
+            case "person": return "🚶";
+            case "car": case "truck": case "bus": return "🚗";
+            case "motorcycle": case "bicycle": return "🏍";
+            case "dog": return "🐕";
+            case "cat": return "🐈";
+            case "bird": return "🐦";
+            default: return "👁";
+        }
+    }
+
     /** Activo que debe verse en rojo (detecciones, humo, alarmas). */
     public static boolean isAlert(String entityId, JSONObject state) {
         if (state == null || !"binary_sensor".equals(domain(entityId))) return false;

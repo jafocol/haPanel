@@ -15,21 +15,23 @@ public final class Prefs {
 
     public static String url(Context c) { return sp(c).getString("url", DefaultLayout.URL); }
     public static String token(Context c) { return sp(c).getString("token", ""); }
-    public static int columns(Context c) { return sp(c).getInt("columns", 5); }
+    public static int columns(Context c) { return sp(c).getInt("columns", 4); }
     public static boolean keepScreenOn(Context c) { return sp(c).getBoolean("keep_on", true); }
     public static boolean startOnBoot(Context c) { return sp(c).getBoolean("boot", true); }
 
     /** Diseño del panel en texto; si nunca se ha cambiado, el predeterminado. */
     public static String layout(Context c) {
+        // Mientras no se edite a mano, siempre el predeterminado de esta versión
+        if (!sp(c).getBoolean("layout_edited", false)) return DefaultLayout.TEXT;
         return sp(c).getString("layout", DefaultLayout.TEXT);
     }
 
     public static void saveLayout(Context c, String text) {
-        sp(c).edit().putString("layout", text).apply();
+        sp(c).edit().putString("layout", text).putBoolean("layout_edited", true).apply();
     }
 
     public static void resetLayout(Context c) {
-        sp(c).edit().remove("layout").apply();
+        sp(c).edit().remove("layout").remove("layout_edited").apply();
     }
 
     public static void saveConnection(Context c, String url, String token, int columns,

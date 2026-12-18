@@ -36,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 
 public class MainActivity extends Activity implements HaClient.Listener {
 
@@ -55,6 +56,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
     /** Baldosas por entidad (una entidad puede salir más de una vez). */
     private final Map<String, List<Tile>> tiles = new HashMap<>();
     private final List<Tile> cameraTiles = new ArrayList<>();
+    private final List<ChartHolder> charts = new ArrayList<>();
+    private final List<FrigateHolder> frigates = new ArrayList<>();
 
     private LinearLayout content, tabBar;
     private ScrollView scroll;
@@ -81,6 +84,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
     private final Runnable cameraTick = new Runnable() {
         @Override public void run() {
             refreshCameras();
+            refreshSpecials(false);
             handler.postDelayed(this, CAMERA_REFRESH_MS);
         }
     };
@@ -179,6 +183,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
         tabButtons.clear();
         tiles.clear();
         cameraTiles.clear();
+        charts.clear();
+        frigates.clear();
         PanelLayout layout = PanelLayout.parse(layoutText);
 
         if (layout.tabs.isEmpty()) {
@@ -230,17 +236,28 @@ public class MainActivity extends Activity implements HaClient.Listener {
                 LinearLayout row = null;
                 int used = 0;
                 for (PanelLayout.Item item : sec.items) {
+                    if (item.isSpecial()) {
+                        // Gráfica o lista de Frigate: fila propia, ancho completo
+                        if (row != null) padRow(row, columns - used);
+                        row = null;
+                        used = 0;
+                        addSpecial(page, item, index);
+                        continue;
+                    }
                     String d = EntityUi.domain(item.entityId);
                     int kind = "camera".equals(d) ? Tile.CAMERA
-                            : "media_player".equals(d) ? Tile.MEDIA : Tile.NORMAL;
-                    int span = kind == Tile.NORMAL ? 1 : Math.min(2, columns);
+                            : "media_player".equals(d) ? Tile.MEDIA
+                            : EntityUi.isLamp(item.entityId, item.icon) ? Tile.LAMP : Tile.NORMAL;
+                    int span = kind == Tile.MEDIA ? columns
+                            : kind == Tile.CAMERA ? Math.min(2, columns) : 1;
                     if (row == null || used + span > columns) {
                         if (row != null) padRow(row, columns - used);
                         row = newRow(page);
                         used = 0;
                     }
                     Tile t = new Tile(item, kind, index);
-                    int h = kind == Tile.CAMERA ? 230 : kind == Tile.MEDIA ? 150 : 108;
+                    int h = kind == Tile.CAMERA ? 230 : kind == Tile.MEDIA ? 270
+                            : kind == Tile.LAMP ? 150 : 118;
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(h), span);
                     lp.setMargins(dp(5), dp(5), dp(5), dp(5));
                     row.addView(t.root, lp);
@@ -277,6 +294,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
         }
         scroll.scrollTo(0, 0);
         refreshCameras();
+        refreshSpecials(false);
     }
 
     private LinearLayout newRow(LinearLayout page) {
@@ -522,6 +540,301 @@ public class MainActivity extends Activity implements HaClient.Listener {
         loop[0].run();
     }
 
+    private void showSourceDialog(final String eid, String title) {
+        JSONObject st = states.get(eid);
+        JSONObject a = st == null ? null : st.optJSONObject("attributes");
+        JSONArray list = a == null ? null : a.optJSONArray("source_list");
+        if (list == null || list.length() == 0) return;
+        final String[] items = new String[list.length()];
+        for (int i = 0; i < list.length(); i++) items[i] = list.optString(i);
+        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle(title + " · fuente")
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        if (ha == null) return;
+                        try {
+                            JSONObject data = new JSONObject();
+                            data.put("source", items[which]);
+                            ha.callService("media_player", "select_source", eid, data);
+                        } catch (JSONException ignored) { }
+                    }
+                })
+                .show();
+    }
+
+    // ---------------------------------------------------------------- gráfica y Frigate
+
+    private static class ChartHolder {
+        final TempChartView view;
+        final int tab;
+        long loadedAt = 0;
+        ChartHolder(TempChartView v, int tab) { this.view = v; this.tab = tab; }
+    }
+
+    private class FrigateHolder {
+        final LinearLayout list;
+        final TextView status;
+        final int tab;
+        int limit = 15;
+        String instance = "frigate";
+        long loadedAt = 0;
+
+        FrigateHolder(LinearLayout list, TextView status, int tab) {
+            this.list = list;
+            this.status = status;
+            this.tab = tab;
+        }
+    }
+
+    private void addSpecial(LinearLayout page, PanelLayout.Item item, int tab) {
+        if ("chart".equals(item.special)) {
+            TempChartView chart = new TempChartView(this);
+            chart.configure(item.args);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(330));
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            page.addView(chart, lp);
+            charts.add(new ChartHolder(chart, tab));
+        } else if ("frigate".equals(item.special)) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            TextView st = new TextView(this);
+            st.setTextColor(TEXT_DIM);
+            st.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            st.setPadding(dp(6), dp(2), dp(6), dp(4));
+            st.setText("Cargando detecciones…");
+            box.addView(st);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            box.addView(list);
+            page.addView(box, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            FrigateHolder fh = new FrigateHolder(list, st, tab);
+            // "frigate: 15 | frigate"  → cantidad | instancia
+            String[] parts = item.args.split("\\|");
+            try {
+                if (parts.length > 0 && !parts[0].trim().isEmpty())
+                    fh.limit = Integer.parseInt(parts[0].trim());
+            } catch (NumberFormatException ignored) { }
+            if (parts.length > 1 && !parts[1].trim().isEmpty()) fh.instance = parts[1].trim();
+            frigates.add(fh);
+        }
+    }
+
+    /** Recarga gráficas y detecciones de la pestaña visible si ya están viejas. */
+    private void refreshSpecials(boolean force) {
+        if (ha == null || !ha.isReady()) return;
+        long now = System.currentTimeMillis();
+        for (ChartHolder ch : charts) {
+            if (ch.tab != currentTab) continue;
+            if (force || now - ch.loadedAt > 5 * 60 * 1000L) loadChart(ch);
+        }
+        for (FrigateHolder fh : frigates) {
+            if (fh.tab != currentTab) continue;
+            if (force || now - fh.loadedAt > 60 * 1000L) loadFrigate(fh);
+        }
+    }
+
+    private void loadChart(final ChartHolder ch) {
+        ch.loadedAt = System.currentTimeMillis();
+        final List<TempChartView.Series> series = ch.view.getSeries();
+        if (series.isEmpty()) return;
+        try {
+            SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+            iso.setTimeZone(TimeZone.getTimeZone("UTC"));
+            long start = System.currentTimeMillis() - ch.view.getHours() * 3600 * 1000L;
+            JSONObject msg = new JSONObject();
+            msg.put("type", "history/history_during_period");
+            msg.put("start_time", iso.format(new Date(start)));
+            JSONArray ids = new JSONArray();
+            for (TempChartView.Series s : series) ids.put(s.entityId);
+            msg.put("entity_ids", ids);
+            msg.put("minimal_response", true);
+            msg.put("no_attributes", true);
+            msg.put("significant_changes_only", false);
+            ha.command(msg, new HaClient.ResultCallback() {
+                @Override public void onResult(boolean ok, Object result, String error) {
+                    if (!ok || !(result instanceof JSONObject)) {
+                        ch.view.setMessage("No se pudo leer el historial"
+                                + (error != null ? ": " + error : ""));
+                        ch.loadedAt = 0;
+                        return;
+                    }
+                    JSONObject res = (JSONObject) result;
+                    long now = System.currentTimeMillis();
+                    for (TempChartView.Series s : series) {
+                        JSONArray arr = res.optJSONArray(s.entityId);
+                        List<Long> ts = new ArrayList<>();
+                        List<Float> vs = new ArrayList<>();
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject p = arr.optJSONObject(i);
+                                if (p == null) continue;
+                                double t = p.has("lu") ? p.optDouble("lu") : p.optDouble("lc");
+                                if (Double.isNaN(t)) continue;
+                                try {
+                                    float v = Float.parseFloat(p.optString("s"));
+                                    ts.add((long) (t * 1000));
+                                    vs.add(v);
+                                } catch (NumberFormatException ignored) { }
+                            }
+                        }
+                        // Si el valor no ha cambiado, la línea sigue hasta ahora
+                        if (!ts.isEmpty() && ts.get(ts.size() - 1) < now - 60000) {
+                            ts.add(now);
+                            vs.add(vs.get(vs.size() - 1));
+                        }
+                        ch.view.setData(s, ts, vs);
+                    }
+                    ch.view.invalidate();
+                }
+            });
+        } catch (JSONException e) {
+            ch.view.setMessage("Error armando la consulta");
+        }
+    }
+
+    private void loadFrigate(final FrigateHolder fh) {
+        fh.loadedAt = System.currentTimeMillis();
+        try {
+            JSONObject msg = new JSONObject();
+            msg.put("type", "frigate/events/get");
+            msg.put("instance_id", fh.instance);
+            msg.put("limit", fh.limit);
+            ha.command(msg, new HaClient.ResultCallback() {
+                @Override public void onResult(boolean ok, Object result, String error) {
+                    JSONArray events = null;
+                    if (result instanceof JSONArray) {
+                        events = (JSONArray) result;
+                    } else if (result instanceof String) {
+                        try {
+                            events = new JSONArray((String) result);
+                        } catch (JSONException ignored) { }
+                    }
+                    if (!ok || events == null) {
+                        fh.status.setText("Frigate no respondió"
+                                + (error != null ? ": " + error : "")
+                                + "  (instancia \"" + fh.instance + "\")");
+                        fh.loadedAt = 0;
+                        return;
+                    }
+                    showFrigateEvents(fh, events);
+                }
+            });
+        } catch (JSONException e) {
+            fh.status.setText("Error armando la consulta");
+        }
+    }
+
+    private void showFrigateEvents(final FrigateHolder fh, JSONArray events) {
+        fh.list.removeAllViews();
+        fh.status.setText(events.length() == 0 ? "Sin detecciones recientes"
+                : "Últimas " + events.length() + " detecciones · toca una para ver el video");
+        SimpleDateFormat hm = new SimpleDateFormat("EEE d · HH:mm", new Locale("es", "CO"));
+        for (int i = 0; i < events.length(); i++) {
+            final JSONObject ev = events.optJSONObject(i);
+            if (ev == null) continue;
+            final String id = ev.optString("id");
+            String cam = ev.optString("camera");
+            String label = EntityUi.frigateLabel(ev.optString("label"));
+            JSONObject data = ev.optJSONObject("data");
+            double score = data != null && data.has("top_score") ? data.optDouble("top_score")
+                    : ev.optDouble("top_score", ev.optDouble("score", 0));
+            long start = (long) (ev.optDouble("start_time") * 1000);
+            final String camName = cameraName(cam);
+            final String title = label + " · " + camName;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(8), dp(12), dp(8));
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(14));
+            g.setColor(TILE_OFF);
+            row.setBackground(g);
+
+            final ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumb.setBackgroundColor(Color.BLACK);
+            row.addView(thumb, new LinearLayout.LayoutParams(dp(150), dp(96)));
+
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(14), 0, 0, 0);
+            TextView t1 = new TextView(this);
+            t1.setText(EntityUi.frigateEmoji(ev.optString("label")) + "  " + label);
+            t1.setTextColor(TEXT);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            t1.setTypeface(Typeface.DEFAULT_BOLD);
+            TextView t2 = new TextView(this);
+            t2.setText(camName + (score > 0 ? "  ·  " + Math.round(score * 100) + "%" : ""));
+            t2.setTextColor(ACCENT);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            TextView t3 = new TextView(this);
+            t3.setText(cap(hm.format(new Date(start))) + "  ·  " + ago(start));
+            t3.setTextColor(TEXT_DIM);
+            t3.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            texts.addView(t1);
+            texts.addView(t2);
+            texts.addView(t3);
+            row.addView(texts, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final boolean hasClip = ev.optBoolean("has_clip", true);
+            TextView play = new TextView(this);
+            play.setText(hasClip ? "▶" : "");
+            play.setTextColor(TEXT);
+            play.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+            row.addView(play);
+
+            final String base = "/api/frigate/" + fh.instance + "/notifications/" + id;
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Intent in = new Intent(MainActivity.this, VideoActivity.class);
+                    in.putExtra(VideoActivity.EXTRA_TITLE, title);
+                    if (hasClip && cams != null) {
+                        in.putExtra(VideoActivity.EXTRA_CLIP, cams.absolute(base + "/clip.mp4"));
+                    }
+                    in.putExtra(VideoActivity.EXTRA_SNAPSHOT, base + "/snapshot.jpg");
+                    startActivity(in);
+                }
+            });
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(5), dp(4), dp(5), dp(4));
+            fh.list.addView(row, lp);
+
+            if (cams != null) {
+                cams.loadUrl(base + "/thumbnail.jpg", dp(150), new CameraLoader.Target() {
+                    @Override public void onImage(Bitmap bmp) { thumb.setImageBitmap(bmp); }
+                });
+            }
+        }
+    }
+
+    /** Nombre bonito de una cámara de Frigate: el que tenga en el diseño, si existe. */
+    private String cameraName(String cam) {
+        List<Tile> list = tiles.get("camera." + cam);
+        if (list != null && !list.isEmpty()) return list.get(0).title();
+        JSONObject st = states.get("camera." + cam);
+        if (st != null) return EntityUi.name("camera." + cam, st);
+        return cam;
+    }
+
+    private static String ago(long t) {
+        long m = (System.currentTimeMillis() - t) / 60000;
+        if (m < 1) return "ahora";
+        if (m < 60) return "hace " + m + " min";
+        long h = m / 60;
+        if (h < 24) return "hace " + h + " h";
+        return "hace " + (h / 24) + " d";
+    }
+
+    private static String cap(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
     // ---------------------------------------------------------------- HaClient.Listener
 
     @Override
@@ -542,6 +855,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
         }
         updateHeader();
         refreshCameras();
+        refreshSpecials(true);
     }
 
     @Override
@@ -565,7 +879,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
     // ---------------------------------------------------------------- baldosa
 
     private class Tile {
-        static final int NORMAL = 0, CAMERA = 1, MEDIA = 2;
+        static final int NORMAL = 0, CAMERA = 1, MEDIA = 2, LAMP = 3;
 
         final PanelLayout.Item item;
         final boolean camera;
@@ -573,17 +887,22 @@ public class MainActivity extends Activity implements HaClient.Listener {
         final int tab;
         final View root;
         final GradientDrawable bg = new GradientDrawable();
-        TextView icon, name, state;
+        TextView icon, name, state, source, volText;
         ImageView image;
+        IconView lamp, playPause, power;
+        final List<IconView> mediaIcons = new ArrayList<>();
+        SeekBar volume;
+        boolean userDragging = false;
 
         Tile(PanelLayout.Item item, int kind, int tab) {
             this.item = item;
             this.kind = kind;
             this.tab = tab;
             this.camera = kind == CAMERA;
-            bg.setCornerRadius(dp(14));
+            bg.setCornerRadius(dp(16));
             bg.setColor(TILE_OFF);
-            root = kind == CAMERA ? buildCamera() : kind == MEDIA ? buildMedia() : buildNormal();
+            root = kind == CAMERA ? buildCamera() : kind == MEDIA ? buildMedia()
+                    : kind == LAMP ? buildLamp() : buildNormal();
             root.setBackground(bg);
             root.setClickable(true);
             root.setOnClickListener(new View.OnClickListener() {
@@ -614,60 +933,141 @@ public class MainActivity extends Activity implements HaClient.Listener {
             return t;
         }
 
-        /** Reproductor: nombre, lo que suena y botones ⏮ ⏯ ⏭ 🔉 🔊 ⏻ en la misma baldosa. */
+        /** Lámpara: dibujo grande y nombre grande. */
+        private View buildLamp() {
+            LinearLayout t = new LinearLayout(MainActivity.this);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setPadding(dp(12), dp(8), dp(12), dp(10));
+            lamp = new IconView(MainActivity.this, IconView.LAMP);
+            t.addView(lamp, new LinearLayout.LayoutParams(dp(58), dp(58)));
+            name = new TextView(MainActivity.this);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setMaxLines(2);
+            name.setLineSpacing(0, 0.9f);
+            name.setPadding(0, dp(2), 0, 0);
+            state = new TextView(MainActivity.this);
+            state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            state.setSingleLine(true);
+            t.addView(name, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            t.addView(state);
+            return t;
+        }
+
+        private IconView mediaButton(int type, final String service, int sizeDp, int bgColor) {
+            IconView b = new IconView(MainActivity.this, type);
+            b.setColor(TEXT);
+            int pad = dp(sizeDp / 4f);
+            b.setPadding(pad, pad, pad, pad);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor(bgColor);
+            b.setBackground(g);
+            b.setClickable(true);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(final View v) {
+                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(70).withEndAction(
+                            new Runnable() {
+                                @Override public void run() {
+                                    v.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
+                                }
+                            }).start();
+                    if (ha != null) ha.callService("media_player", service, item.entityId, null);
+                }
+            });
+            mediaIcons.add(b);
+            return b;
+        }
+
+        /** Reproductor: nombre, fuente, lo que suena, controles grandes y volumen. */
         private View buildMedia() {
             LinearLayout t = new LinearLayout(MainActivity.this);
             t.setOrientation(LinearLayout.VERTICAL);
-            t.setPadding(dp(12), dp(10), dp(12), dp(6));
+            t.setPadding(dp(18), dp(14), dp(18), dp(12));
 
             LinearLayout top = new LinearLayout(MainActivity.this);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
-            icon = new TextView(MainActivity.this);
-            icon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-            top.addView(icon);
-            LinearLayout texts = new LinearLayout(MainActivity.this);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            texts.setPadding(dp(10), 0, 0, 0);
             name = new TextView(MainActivity.this);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
             name.setSingleLine(true);
-            state = new TextView(MainActivity.this);
-            state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            state.setMaxLines(2);
-            texts.addView(name);
-            texts.addView(state);
-            top.addView(texts, new LinearLayout.LayoutParams(0,
+            top.addView(name, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            t.addView(top, new LinearLayout.LayoutParams(
+            source = new TextView(MainActivity.this);
+            source.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            source.setTextColor(TEXT);
+            source.setPadding(dp(14), dp(8), dp(14), dp(8));
+            GradientDrawable sg = new GradientDrawable();
+            sg.setCornerRadius(dp(18));
+            sg.setColor(Color.parseColor("#33FFFFFF"));
+            source.setBackground(sg);
+            source.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showSourceDialog(item.entityId, title()); }
+            });
+            top.addView(source);
+            t.addView(top);
+
+            state = new TextView(MainActivity.this);
+            state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            state.setMaxLines(2);
+            state.setPadding(0, dp(4), 0, 0);
+            t.addView(state, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-            LinearLayout buttons = new LinearLayout(MainActivity.this);
-            buttons.setOrientation(LinearLayout.HORIZONTAL);
-            String[] labels = {"⏻", "⏮", "⏯", "⏭", "🔉", "🔊"};
-            final String[] services = {"toggle", "media_previous_track", "media_play_pause",
-                    "media_next_track", "volume_down", "volume_up"};
-            for (int i = 0; i < labels.length; i++) {
-                TextView b = new TextView(MainActivity.this);
-                b.setText(labels[i]);
-                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-                b.setGravity(Gravity.CENTER);
-                b.setTextColor(TEXT);
-                GradientDrawable g = new GradientDrawable();
-                g.setCornerRadius(dp(10));
-                g.setColor(Color.parseColor("#33000000"));
-                b.setBackground(g);
-                final String service = services[i];
-                b.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        if (ha != null) ha.callService("media_player", service, item.entityId, null);
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-                lp.setMargins(dp(3), 0, dp(3), 0);
-                buttons.addView(b, lp);
-            }
-            t.addView(buttons);
+            // Controles grandes: ⏮ ⏯ ⏭
+            LinearLayout controls = new LinearLayout(MainActivity.this);
+            controls.setOrientation(LinearLayout.HORIZONTAL);
+            controls.setGravity(Gravity.CENTER);
+            int dim = Color.parseColor("#26FFFFFF");
+            LinearLayout.LayoutParams small = new LinearLayout.LayoutParams(dp(68), dp(68));
+            small.setMargins(dp(14), 0, dp(14), 0);
+            LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(dp(84), dp(84));
+            big.setMargins(dp(14), 0, dp(14), 0);
+            controls.addView(mediaButton(IconView.PREV, "media_previous_track", 68, dim), small);
+            playPause = mediaButton(IconView.PLAY_PAUSE, "media_play_pause", 84, ACCENT);
+            playPause.setColor(Color.parseColor("#0B1B33"));
+            controls.addView(playPause, big);
+            controls.addView(mediaButton(IconView.NEXT, "media_next_track", 68, dim), small);
+            t.addView(controls);
+
+            // Encendido + volumen
+            LinearLayout vol = new LinearLayout(MainActivity.this);
+            vol.setOrientation(LinearLayout.HORIZONTAL);
+            vol.setGravity(Gravity.CENTER_VERTICAL);
+            vol.setPadding(0, dp(10), 0, 0);
+            LinearLayout.LayoutParams sq = new LinearLayout.LayoutParams(dp(52), dp(52));
+            sq.setMargins(dp(4), 0, dp(4), 0);
+            power = mediaButton(IconView.POWER, "toggle", 52, dim);
+            vol.addView(power, sq);
+            vol.addView(mediaButton(IconView.VOL_DOWN, "volume_down", 52, dim), sq);
+            volume = new SeekBar(MainActivity.this);
+            volume.setMax(100);
+            volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar sb, int p, boolean user) {
+                    if (user) volText.setText(p + "%");
+                }
+                @Override public void onStartTrackingTouch(SeekBar sb) { userDragging = true; }
+                @Override public void onStopTrackingTouch(SeekBar sb) {
+                    userDragging = false;
+                    if (ha == null) return;
+                    try {
+                        JSONObject data = new JSONObject();
+                        data.put("volume_level", sb.getProgress() / 100.0);
+                        ha.callService("media_player", "volume_set", item.entityId, data);
+                    } catch (JSONException ignored) { }
+                }
+            });
+            vol.addView(volume, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            vol.addView(mediaButton(IconView.VOL_UP, "volume_up", 52, dim), sq);
+            volText = new TextView(MainActivity.this);
+            volText.setTextColor(TEXT);
+            volText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            volText.setGravity(Gravity.CENTER);
+            vol.addView(volText, new LinearLayout.LayoutParams(dp(56),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            t.addView(vol);
             return t;
         }
 
@@ -708,19 +1108,41 @@ public class MainActivity extends Activity implements HaClient.Listener {
             boolean active = EntityUi.isActive(eid, st);
             boolean alert = active && EntityUi.isAlert(eid, st);
             if (kind == MEDIA) {
-                // El reproductor no cambia de color: tiene botones encima
-                bg.setColor(active ? Color.parseColor("#2B3A55") : TILE_OFF);
-                icon.setText(EntityUi.icon(eid, st));
-                state.setText(EntityUi.mediaText(st));
-                name.setTextColor(TEXT);
-                state.setTextColor(TEXT_DIM);
+                bindMedia(st, active);
                 return;
             }
             bg.setColor(alert ? TILE_ALERT : active ? TILE_ON : TILE_OFF);
-            icon.setText(EntityUi.icon(eid, st));
+            if (kind == LAMP) {
+                lamp.setOn(active);
+            } else {
+                icon.setText(EntityUi.icon(eid, st));
+            }
             state.setText(EntityUi.stateText(eid, st));
             name.setTextColor(active ? Color.parseColor("#1A1A1A") : TEXT);
             state.setTextColor(active ? Color.parseColor("#3A2A0A") : TEXT_DIM);
+        }
+
+        private void bindMedia(JSONObject st, boolean active) {
+            String s = st == null ? "" : st.optString("state");
+            boolean off = st == null || "off".equals(s) || "unavailable".equals(s);
+            bg.setColor(off ? TILE_OFF : Color.parseColor("#22304A"));
+            name.setTextColor(TEXT);
+            state.setTextColor(TEXT_DIM);
+            state.setText(EntityUi.mediaText(st));
+            playPause.setOn("playing".equals(s));
+            power.setColor(off ? TEXT_DIM : Color.parseColor("#81C995"));
+            JSONObject a = st == null ? null : st.optJSONObject("attributes");
+            String src = a == null ? "" : a.optString("source", "");
+            boolean hasSources = a != null && a.optJSONArray("source_list") != null;
+            source.setVisibility(hasSources || !src.isEmpty() ? View.VISIBLE : View.GONE);
+            source.setText((src.isEmpty() ? "Fuente" : src) + "  ▾");
+            if (a != null && a.has("volume_level")) {
+                int v = (int) Math.round(a.optDouble("volume_level", 0) * 100);
+                if (!userDragging) volume.setProgress(v);
+                volText.setText(v + "%");
+            } else {
+                volText.setText(off ? "" : "—");
+            }
         }
 
         void onTap() {
@@ -740,13 +1162,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
         }
 
         boolean onLongTap() {
-            String d = EntityUi.domain(item.entityId);
-            if ("light".equals(d)) {
+            if ("light".equals(EntityUi.domain(item.entityId))) {
                 showBrightnessDialog(item.entityId, title());
-                return true;
-            }
-            if ("media_player".equals(d)) {
-                showMediaDialog(item.entityId, title());
                 return true;
             }
             return false;
