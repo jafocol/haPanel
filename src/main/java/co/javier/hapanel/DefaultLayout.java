@@ -47,7 +47,7 @@ public final class DefaultLayout {
             + "## Sala\n"
             + "media_player.rx_v479_ced97d = Equipo sala\n"
             + "## Emisoras\n"
-            + "presets: media_player.rx_v479_ced97d\n"
+            + "presets: media_player.rx_v479_ced97d | La X, Vibra, Jazz24, Radio Swiss Jazz\n"
             + "\n"
             + "# 📷 Frigate\n"
             + "## Cámaras\n"

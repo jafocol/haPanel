@@ -618,6 +618,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
 
     private class PresetHolder {
         final String entityId;
+        final List<String> order = new ArrayList<>();
         final GridLayoutHelper grid;
         final TextView status;
         final int tab;
@@ -698,7 +699,16 @@ public class MainActivity extends Activity implements HaClient.Listener {
             float widthDp = getResources().getDisplayMetrics().widthPixels
                     / getResources().getDisplayMetrics().density;
             int cols = Math.max(2, (int) (widthDp / 190));
-            presets.add(new PresetHolder(item.args.trim(), new GridLayoutHelper(box, cols), st, tab));
+            // "presets: media_player.x | La X, Vibra, Jazz24"  → orden preferido
+            String[] pp = item.args.split("\\|");
+            PresetHolder ph = new PresetHolder(pp[0].trim(), new GridLayoutHelper(box, cols), st, tab);
+            if (pp.length > 1) {
+                for (String o : pp[1].split(",")) {
+                    String k = norm(o);
+                    if (!k.isEmpty()) ph.order.add(k);
+                }
+            }
+            presets.add(ph);
         } else if ("frigate".equals(item.special)) {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -1017,8 +1027,23 @@ public class MainActivity extends Activity implements HaClient.Listener {
             return;
         }
         ph.status.setText("Toca una emisora: enciende el equipo y la pone a sonar");
+        // Primero las del orden preferido, luego las demás en su orden original
+        List<JSONObject> sorted = new ArrayList<>();
         for (int i = 0; i < items.length(); i++) {
-            final JSONObject it = items.optJSONObject(i);
+            JSONObject o = items.optJSONObject(i);
+            if (o != null) sorted.add(o);
+        }
+        final List<String> order = ph.order;
+        final List<JSONObject> original = new ArrayList<>(sorted);
+        java.util.Collections.sort(sorted, new java.util.Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                int ra = rank(order, a.optString("title")), rb = rank(order, b.optString("title"));
+                if (ra != rb) return ra - rb;
+                return original.indexOf(a) - original.indexOf(b);
+            }
+        });
+        for (int i = 0; i < sorted.size(); i++) {
+            final JSONObject it = sorted.get(i);
             if (it == null) continue;
             final String title = it.optString("title");
             if (title.isEmpty()) continue;
@@ -1074,6 +1099,25 @@ public class MainActivity extends Activity implements HaClient.Listener {
             }
         }
         ph.grid.finish();
+    }
+
+    /** Posición de un título en el orden preferido (coincidencia parcial), o al final. */
+    private static int rank(List<String> order, String title) {
+        String t = norm(title);
+        // Primero por inicio del nombre ("lax" no debe coincidir con "Relax")
+        for (int i = 0; i < order.size(); i++) {
+            if (t.startsWith(order.get(i))) return i;
+        }
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i).length() >= 5 && t.contains(order.get(i))) return i;
+        }
+        return order.size();
+    }
+
+    /** Minúsculas, sin tildes ni espacios: "La X Más Música" → "laxmasmusica". */
+    static String norm(String s) {
+        String n = java.text.Normalizer.normalize(s.toLowerCase(), java.text.Normalizer.Form.NFD);
+        return n.replaceAll("[^a-z0-9]", "");
     }
 
     private static class ScaleBack implements Runnable {
