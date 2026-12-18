@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'co.javier.hapanel'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'co.javier.hapanel'
+        // Android 5.0+ (la Galaxy Tab A SM-T280 trae Android 5.1.1)
+        minSdk 21
+        targetSdk 28
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Firmado con la clave debug para poder instalarlo directamente
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // OkHttp 3.12.x es la última rama compatible con Android 5 (API 21)
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
+}
