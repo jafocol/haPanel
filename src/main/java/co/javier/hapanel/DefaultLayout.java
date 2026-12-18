@@ -16,6 +16,9 @@ public final class DefaultLayout {
 
     public static final String URL = "http://192.168.1.8:8123";
 
+    /** Título del encabezado. */
+    public static final String PLACE = "Fiba, Tunja";
+
     public static final String TEXT =
             "# 💡 Luces | 6\n"
             + "## Salida\n"

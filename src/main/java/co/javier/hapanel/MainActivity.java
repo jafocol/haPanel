@@ -67,7 +67,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
     private int currentTab = 0;
     private TextView clock, date, status, weatherIcon, weatherText;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    private final SimpleDateFormat timeFmt = new SimpleDateFormat("h:mm", Locale.US);
+    private TextView ampm, place;
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE d 'de' MMMM", new Locale("es", "CO"));
     private String builtLayout = null;
     private int builtColumns = -1;
@@ -76,6 +77,9 @@ public class MainActivity extends Activity implements HaClient.Listener {
         @Override public void run() {
             Date now = new Date();
             clock.setText(timeFmt.format(now));
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.setTime(now);
+            ampm.setText(cal.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM ? "a. m." : "p. m.");
             String d = dateFmt.format(now);
             date.setText(d.isEmpty() ? d : Character.toUpperCase(d.charAt(0)) + d.substring(1));
             handler.postDelayed(this, 1000 * (60 - (now.getTime() / 1000) % 60));
@@ -123,10 +127,21 @@ public class MainActivity extends Activity implements HaClient.Listener {
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 48);
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         header.addView(clock);
+        ampm = new TextView(this);
+        ampm.setTextColor(TEXT_DIM);
+        ampm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        ampm.setPadding(dp(6), dp(14), 0, 0);
+        header.addView(ampm);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(16), 0, 0, 0);
+        col.setPadding(dp(18), 0, 0, 0);
+        place = new TextView(this);
+        place.setText(DefaultLayout.PLACE);
+        place.setTextColor(ACCENT);
+        place.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        place.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(place);
         date = new TextView(this);
         date.setTextColor(TEXT);
         date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
