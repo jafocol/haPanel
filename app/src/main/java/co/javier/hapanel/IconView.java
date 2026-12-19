@@ -16,7 +16,7 @@ public class IconView extends View {
 
     // Controles de música
     public static final int PLAY = 1, PAUSE = 2, PREV = 3, NEXT = 4,
-            VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8, RADIO = 9, PLAYLIST = 10;
+            VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8, RADIO = 9, PLAYLIST = 10, SHUFFLE = 11;
     // Luces
     public static final int LAMP = 0, CHANDELIER = 20, FLUSH = 21, GLOBE = 22, TABLE = 23,
             DESK = 24, WALL = 25, LANTERN = 26, STAIRS = 27, RECESSED = 28, PATH = 29,
@@ -99,6 +99,7 @@ public class IconView extends View {
             case POWER: drawPower(c); break;
             case RADIO: drawRadio(c); break;
             case PLAYLIST: drawPlaylist(c); break;
+            case SHUFFLE: drawShuffle(c); break;
             default: drawLight(c); break;
         }
         c.restore();
@@ -502,6 +503,28 @@ public class IconView extends View {
             rect.set(42, 20, 90, 80);
             c.drawArc(rect, -50, 100, false, stroke);
         }
+    }
+
+    /** Aleatorio: dos flechas cruzadas. */
+    private void drawShuffle(Canvas c) {
+        stroke.setStrokeWidth(6);
+        path.reset();
+        path.moveTo(12, 30);
+        path.lineTo(30, 30);
+        path.cubicTo(50, 30, 50, 70, 70, 70);
+        path.lineTo(84, 70);
+        c.drawPath(path, stroke);
+        path.reset();
+        path.moveTo(12, 70);
+        path.lineTo(30, 70);
+        path.cubicTo(50, 70, 50, 30, 70, 30);
+        path.lineTo(84, 30);
+        c.drawPath(path, stroke);
+        // Puntas
+        c.drawLine(84, 30, 74, 20, stroke);
+        c.drawLine(84, 30, 74, 40, stroke);
+        c.drawLine(84, 70, 74, 60, stroke);
+        c.drawLine(84, 70, 74, 80, stroke);
     }
 
     /** Lista de reproducción: renglones y una nota musical. */

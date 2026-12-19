@@ -72,6 +72,7 @@ public class VideoActivity extends Activity {
 
         setContentView(root);
 
+        TlsHelper.init(getApplicationContext());
         loader = new CameraLoader(Prefs.url(this), Prefs.token(this));
         String clip = getIntent().getStringExtra(EXTRA_CLIP);
         if (clip == null) {

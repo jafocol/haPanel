@@ -24,9 +24,9 @@ public class CameraLoader {
         void onImage(Bitmap bmp);
     }
 
-    private final OkHttpClient http = new OkHttpClient.Builder()
+    private final OkHttpClient http = TlsHelper.apply(new OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS))
             .build();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final String base;
@@ -55,38 +55,11 @@ public class CameraLoader {
         return path.startsWith("http") ? path : base + path;
     }
 
-    /** Servidor de Music Assistant (mismo equipo que HA, puerto 8095) para hacer de proxy. */
-    private String maBase() {
-        try {
-            java.net.URL u = new java.net.URL(base);
-            return "http://" + u.getHost() + ":8095";
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /**
-     * Descarga cualquier imagen (ruta "/api/..." de HA o URL completa).
-     * Las https externas se piden primero al proxy de imágenes de Music Assistant, porque
-     * Android 5 no reconoce muchos certificados actuales; si falla, se intenta directo.
-     */
+    /** Descarga cualquier imagen (ruta "/api/..." de HA o URL completa). */
     public void loadUrl(String path, final int maxWidth, final Target target) {
-        final String url = absolute(path);
-        String ma = maBase();
-        if (url.startsWith("https://") && ma != null) {
-            String proxied;
-            try {
-                proxied = ma + "/imageproxy?path=" + java.net.URLEncoder.encode(url, "UTF-8")
-                        + "&provider=builtin&size=" + Math.max(64, Math.min(512, maxWidth));
-            } catch (java.io.UnsupportedEncodingException e) {
-                proxied = null;
-            }
-            if (proxied != null) {
-                fetch(proxied, false, maxWidth, target, url);
-                return;
-            }
-        }
-        fetch(url, true, maxWidth, target, null);
+        String url = absolute(path);
+        // El token de HA solo se manda al propio Home Assistant, nunca a otros sitios
+        fetch(url, url.startsWith(base), maxWidth, target, null);
     }
 
     private void fetch(String url, boolean auth, final int maxWidth, final Target target,

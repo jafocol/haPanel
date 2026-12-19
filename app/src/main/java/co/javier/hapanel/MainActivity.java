@@ -100,6 +100,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
         super.onCreate(savedInstanceState);
         // Se muestra encima de la pantalla de bloqueo y la quita (si no tiene PIN/patrón),
         // así al encender la pantalla aparece directamente el panel.
+        TlsHelper.init(getApplicationContext());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
@@ -1228,6 +1229,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
     private class MusicHolder {
         final int tab;
         final List<String> quickLabels = new ArrayList<>();
+        /** "radio", "list" o "" (sin indicar) para cada etiqueta. */
+        final List<String> quickTypes = new ArrayList<>();
         final List<String> hide = new ArrayList<>();
         LinearLayout playersRow, strip, quickBox;
         FrameLayout cardBox;
@@ -1276,8 +1279,19 @@ public class MainActivity extends Activity implements HaClient.Listener {
                     if (!k.isEmpty()) mh.hide.add(k);
                 }
             } else {
+                String type = "";
+                String low = pt.toLowerCase();
+                if (low.startsWith("emisoras:")) {
+                    type = "radio";
+                    pt = pt.substring(9);
+                } else if (low.startsWith("listas:")) {
+                    type = "list";
+                    pt = pt.substring(7);
+                }
                 for (String o : pt.split(",")) {
-                    if (!o.trim().isEmpty()) mh.quickLabels.add(o.trim());
+                    if (o.trim().isEmpty()) continue;
+                    mh.quickLabels.add(o.trim());
+                    mh.quickTypes.add(type);
                 }
             }
         }
@@ -1295,12 +1309,13 @@ public class MainActivity extends Activity implements HaClient.Listener {
         page.addView(halves, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         mh.cardBox = new FrameLayout(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(MUSIC_CARD_DP), 1f);
+        // Reproductor 65 % · cuadritos 35 %
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(MUSIC_CARD_DP), 0.65f);
         lp.setMargins(dp(5), dp(5), dp(5), dp(5));
         halves.addView(mh.cardBox, lp);
         mh.quickBox = new LinearLayout(this);
         mh.quickBox.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(0, dp(MUSIC_CARD_DP + 10), 1f);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(0, dp(MUSIC_CARD_DP + 10), 0.35f);
         halves.addView(mh.quickBox, qlp);
         mh.quickBox.addView(smallStatus("Cargando…"));
 
@@ -1555,19 +1570,22 @@ public class MainActivity extends Activity implements HaClient.Listener {
         final JSONObject[] resolved = new JSONObject[mh.quickLabels.size()];
         for (int i = 0; i < mh.quickLabels.size(); i++) {
             String label = mh.quickLabels.get(i);
-            int sk = specialKind(label);
+            String type = mh.quickTypes.get(i);
+            boolean wantRadio = !"list".equals(type);
+            boolean wantList = !"radio".equals(type);
+            int sk = wantList ? specialKind(label) : -1;
             JSONObject found = null;
             if (sk >= 0) {
                 for (JSONObject p : mh.playlistItems) {
                     if (playlistSpecialKind(p) == sk && !used.contains(p)) { found = p; break; }
                 }
             }
-            if (found == null) {
+            if (found == null && wantRadio) {
                 for (JSONObject r : mh.radioItems) {
                     if (!used.contains(r) && nameMatches(label, r.optString("name"))) { found = r; break; }
                 }
             }
-            if (found == null) {
+            if (found == null && wantList) {
                 for (JSONObject p : mh.playlistItems) {
                     if (!used.contains(p) && nameMatches(label, p.optString("name"))) { found = p; break; }
                 }
@@ -1580,21 +1598,21 @@ public class MainActivity extends Activity implements HaClient.Listener {
         // Géneros sin resultado aún: buscar una lista en Spotify
         for (int i = 0; i < resolved.length; i++) {
             if (resolved[i] == null && !mh.searched.containsKey(mh.quickLabels.get(i))) {
-                searchPlaylist(mh, mh.quickLabels.get(i));
+                searchPlaylist(mh, mh.quickLabels.get(i), "radio".equals(mh.quickTypes.get(i)));
             }
         }
         drawStrip(mh, used);
         drawLibrary(mh, used);
     }
 
-    private void searchPlaylist(final MusicHolder mh, final String label) {
+    private void searchPlaylist(final MusicHolder mh, final String label, final boolean radio) {
         mh.searched.put(label, null); // marca como en curso
         try {
             JSONObject data = new JSONObject();
             data.put("config_entry_id", mh.entryId);
             data.put("name", label);
             JSONArray types = new JSONArray();
-            types.put("playlist");
+            types.put(radio ? "radio" : "playlist");
             data.put("media_type", types);
             data.put("limit", 1);
             JSONObject msg = new JSONObject();
@@ -1607,7 +1625,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
                 @Override public void onResult(boolean ok, Object result, String error) {
                     if (!ok || !(result instanceof JSONObject)) return;
                     JSONObject resp = ((JSONObject) result).optJSONObject("response");
-                    JSONArray pl = resp == null ? null : resp.optJSONArray("playlists");
+                    JSONArray pl = resp == null ? null : resp.optJSONArray(radio ? "radio" : "playlists");
                     if (pl != null && pl.length() > 0 && pl.optJSONObject(0) != null) {
                         mh.searched.put(label, pl.optJSONObject(0));
                         renderMusic(mh);
@@ -1639,8 +1657,11 @@ public class MainActivity extends Activity implements HaClient.Listener {
                     continue;
                 }
                 final String label = mh.quickLabels.get(i);
+                final int idx = i;
                 final JSONObject it = resolved[i];
-                boolean radio = it != null && "radio".equals(it.optString("media_type"));
+                String declared = mh.quickTypes.get(i);
+                boolean radio = "radio".equals(declared)
+                        || ("".equals(declared) && it != null && "radio".equals(it.optString("media_type")));
                 int sk = specialKind(label);
                 int color = sk == 2 ? Color.parseColor("#F4511E")
                         : sk == 1 ? Color.parseColor("#7E57C2")
@@ -1656,7 +1677,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
                                     playMusic(mh, it, false);
                                 } else {
                                     // Sin resultado: que Music Assistant busque la lista por nombre
-                                    playByName(mh, label);
+                                    playByName(mh, label, "radio".equals(mh.quickTypes.get(idx)));
                                 }
                             }
                         });
@@ -1853,12 +1874,12 @@ public class MainActivity extends Activity implements HaClient.Listener {
     }
 
     /** Si no se encontró nada, Music Assistant busca y reproduce una lista con ese nombre. */
-    private void playByName(MusicHolder mh, String label) {
+    private void playByName(MusicHolder mh, String label, boolean radio) {
         if (ha == null || mh.selected == null) return;
         try {
             JSONObject data = new JSONObject();
             data.put("media_id", label);
-            data.put("media_type", "playlist");
+            data.put("media_type", radio ? "radio" : "playlist");
             data.put("enqueue", "replace");
             ha.callService("music_assistant", "play_media", mh.selected, data);
         } catch (JSONException ignored) { }
@@ -2006,7 +2027,9 @@ public class MainActivity extends Activity implements HaClient.Listener {
         final GradientDrawable bg = new GradientDrawable();
         TextView icon, name, state, source, volText;
         ImageView image;
-        IconView lamp, playPause, power;
+        IconView lamp, playPause, power, shuffle, badgeIcon;
+        TextView mediaTitle, badgeText;
+        LinearLayout badge;
         final List<IconView> mediaIcons = new ArrayList<>();
         SeekBar volume;
         boolean userDragging = false;
@@ -2165,10 +2188,26 @@ public class MainActivity extends Activity implements HaClient.Listener {
             LinearLayout top = new LinearLayout(MainActivity.this);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
+            // Etiqueta: "Lista de Spotify" o "Emisora"
+            badge = new LinearLayout(MainActivity.this);
+            badge.setOrientation(LinearLayout.HORIZONTAL);
+            badge.setGravity(Gravity.CENTER_VERTICAL);
+            badge.setPadding(dp(10), dp(5), dp(14), dp(5));
+            badgeIcon = new IconView(MainActivity.this, IconView.PLAYLIST);
+            badgeIcon.setColor(Color.WHITE);
+            badge.addView(badgeIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            badgeText = new TextView(MainActivity.this);
+            badgeText.setTextColor(Color.WHITE);
+            badgeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            badgeText.setTypeface(Typeface.DEFAULT_BOLD);
+            badgeText.setPadding(dp(8), 0, 0, 0);
+            badge.addView(badgeText);
+            badge.setVisibility(View.GONE);
+            top.addView(badge);
             name = new TextView(MainActivity.this);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             name.setSingleLine(true);
+            name.setPadding(dp(12), 0, dp(8), 0);
             top.addView(name, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             source = new TextView(MainActivity.this);
@@ -2190,11 +2229,24 @@ public class MainActivity extends Activity implements HaClient.Listener {
             top.addView(source);
             t.addView(top);
 
+            LinearLayout now = new LinearLayout(MainActivity.this);
+            now.setOrientation(LinearLayout.VERTICAL);
+            now.setGravity(Gravity.CENTER_VERTICAL);
+            mediaTitle = new TextView(MainActivity.this);
+            mediaTitle.setTextColor(TEXT);
+            mediaTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+            mediaTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            mediaTitle.setMaxLines(2);
+            mediaTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mediaTitle.setLineSpacing(0, 0.92f);
             state = new TextView(MainActivity.this);
-            state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-            state.setMaxLines(2);
+            state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            state.setSingleLine(true);
+            state.setEllipsize(android.text.TextUtils.TruncateAt.END);
             state.setPadding(0, dp(4), 0, 0);
-            t.addView(state, new LinearLayout.LayoutParams(
+            now.addView(mediaTitle);
+            now.addView(state);
+            t.addView(now, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
             // Controles grandes: ⏮ ⏯ ⏭
@@ -2206,6 +2258,30 @@ public class MainActivity extends Activity implements HaClient.Listener {
             small.setMargins(dp(14), 0, dp(14), 0);
             LinearLayout.LayoutParams big = new LinearLayout.LayoutParams(dp(84), dp(84));
             big.setMargins(dp(14), 0, dp(14), 0);
+            shuffle = new IconView(MainActivity.this, IconView.SHUFFLE);
+            shuffle.setColor(TEXT_DIM);
+            int sp = dp(14);
+            shuffle.setPadding(sp, sp, sp, sp);
+            GradientDrawable shg = new GradientDrawable();
+            shg.setShape(GradientDrawable.OVAL);
+            shg.setColor(dim);
+            shuffle.setBackground(shg);
+            shuffle.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (ha == null) return;
+                    JSONObject st = states.get(item.entityId);
+                    JSONObject a = st == null ? null : st.optJSONObject("attributes");
+                    boolean cur = a != null && a.optBoolean("shuffle");
+                    try {
+                        JSONObject data = new JSONObject();
+                        data.put("shuffle", !cur);
+                        ha.callService("media_player", "shuffle_set", item.entityId, data);
+                    } catch (JSONException ignored) { }
+                }
+            });
+            LinearLayout.LayoutParams shp = new LinearLayout.LayoutParams(dp(60), dp(60));
+            shp.setMargins(dp(10), 0, dp(10), 0);
+            controls.addView(shuffle, shp);
             controls.addView(mediaButton(IconView.PREV, "media_previous_track", 68, dim), small);
             playPause = mediaButton(IconView.PLAY_PAUSE, "media_play_pause", 84, ACCENT);
             playPause.setColor(Color.parseColor("#0B1B33"));
@@ -2342,9 +2418,41 @@ public class MainActivity extends Activity implements HaClient.Listener {
                     }
                 });
             }
-            name.setTextColor(TEXT);
-            state.setTextColor(TEXT_DIM);
-            state.setText(EntityUi.mediaText(st));
+            name.setTextColor(TEXT_DIM);
+            state.setTextColor(Color.parseColor("#C8CDD3"));
+            JSONObject at = st == null ? null : st.optJSONObject("attributes");
+            String mt = at == null ? "" : at.optString("media_title", "");
+            String ma = at == null ? "" : at.optString("media_artist", "");
+            if (ma.isEmpty() && at != null) ma = at.optString("media_album_name", "");
+            if (off || mt.isEmpty()) {
+                mediaTitle.setText(off ? "Apagado" : EntityUi.translate(s));
+                state.setText("");
+            } else {
+                mediaTitle.setText(mt);
+                state.setText(ma);
+            }
+            // Etiqueta de lo que suena
+            String cid = at == null ? "" : at.optString("media_content_id", "").toLowerCase();
+            String ctype = at == null ? "" : at.optString("media_content_type", "").toLowerCase();
+            boolean isRadio = cid.contains("radio") || cid.contains("tunein")
+                    || "channel".equals(ctype) || "radio".equals(ctype)
+                    || (at != null && at.optString("source", "").toLowerCase().contains("radio"));
+            boolean isSpotify = !isRadio && (cid.contains("spotify")
+                    || (at != null && at.optString("entity_picture", "").contains("scdn")));
+            if (off || (!isRadio && !isSpotify)) {
+                badge.setVisibility(View.GONE);
+            } else {
+                badge.setVisibility(View.VISIBLE);
+                GradientDrawable bgb = new GradientDrawable();
+                bgb.setCornerRadius(dp(16));
+                bgb.setColor(isRadio ? Color.parseColor("#1E88E5") : Color.parseColor("#1DB954"));
+                badge.setBackground(bgb);
+                badgeIcon.setType(isRadio ? IconView.RADIO : IconView.PLAYLIST);
+                badgeText.setText(isRadio ? "Emisora" : "Lista de Spotify");
+            }
+            boolean sh = at != null && at.optBoolean("shuffle");
+            shuffle.setColor(sh ? Color.parseColor("#1DB954") : TEXT_DIM);
+            shuffle.setVisibility(at != null && at.has("shuffle") ? View.VISIBLE : View.GONE);
             playPause.setOn("playing".equals(s));
             power.setColor(off ? TEXT_DIM : Color.parseColor("#81C995"));
             JSONObject a = st == null ? null : st.optJSONObject("attributes");
