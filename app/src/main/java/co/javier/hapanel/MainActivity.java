@@ -713,14 +713,16 @@ public class MainActivity extends Activity implements HaClient.Listener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             float widthDp = getResources().getDisplayMetrics().widthPixels
                     / getResources().getDisplayMetrics().density;
-            int cols = Math.max(2, (int) (widthDp / 190));
+            int cols = Math.max(3, (int) ((widthDp - 32) / 118));
             // "presets: media_player.x | La X, Vibra, Jazz24"  → orden preferido
             String[] pp = item.args.split("\\|");
             PresetHolder ph = new PresetHolder(pp[0].trim(), new GridLayoutHelper(box, cols), st, tab);
             if (pp.length > 1) {
                 for (String o : pp[1].split(",")) {
                     String k = norm(o);
-                    if (!k.isEmpty()) ph.order.add(k);
+                    if (k.isEmpty()) continue;
+                    ph.order.add(k);
+                    keyWords.put(k, normWords(o));
                 }
             }
             presets.add(ph);
@@ -1063,76 +1065,96 @@ public class MainActivity extends Activity implements HaClient.Listener {
             final String title = it.optString("title");
             if (title.isEmpty()) continue;
 
-            FrameLayout chip = new FrameLayout(this);
-            GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(16));
-            g.setColor(TILE_OFF);
-            chip.setBackground(g);
-            chip.setClipToOutline(true);
+            // Cuadrito: logo (si HA lo da) o icono de radio sobre un color propio
+            int[] palette = {Color.parseColor("#E53935"), Color.parseColor("#8E24AA"),
+                    Color.parseColor("#1E88E5"), Color.parseColor("#00897B"),
+                    Color.parseColor("#F4511E"), Color.parseColor("#3949AB"),
+                    Color.parseColor("#C0CA33"), Color.parseColor("#6D4C41")};
+            int tint = palette[Math.abs(norm(title).hashCode()) % palette.length];
 
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.VERTICAL);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(6), dp(8), dp(6), dp(6));
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{tint, Color.argb(255, Color.red(tint) / 3, Color.green(tint) / 3,
+                            Color.blue(tint) / 3)});
+            g.setCornerRadius(dp(16));
+            chip.setBackground(g);
+
+            FrameLayout logoBox = new FrameLayout(this);
+            final IconView radio = new IconView(this, IconView.RADIO);
+            radio.setColor(Color.WHITE);
+            logoBox.addView(radio, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             final ImageView logo = new ImageView(this);
-            logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            logo.setAlpha(0.55f);
-            chip.addView(logo, new FrameLayout.LayoutParams(
+            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            logoBox.addView(logo, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            View shade = new View(this);
-            shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{Color.parseColor("#E6111418"), Color.parseColor("#33111418")}));
-            chip.addView(shade, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            chip.addView(logoBox, new LinearLayout.LayoutParams(dp(46), dp(46)));
 
             TextView name = new TextView(this);
-            name.setText("📻  " + title);
+            name.setText(title);
             name.setTextColor(Color.WHITE);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setGravity(Gravity.CENTER);
             name.setMaxLines(2);
-            name.setPadding(dp(12), dp(8), dp(12), dp(10));
-            chip.addView(name, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM));
+            name.setPadding(0, dp(4), 0, 0);
+            chip.addView(name);
 
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).withEndAction(
-                            new Runnable() {
-                                @Override public void run() {
-                                    // (la vista puede haberse reconstruido; no pasa nada)
-                                }
-                            }).start();
-                    v.postDelayed(new ScaleBack(v), 160);
+                    v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start();
+                    v.postDelayed(new ScaleBack(v), 140);
                     playPreset(ph.entityId, it);
                 }
             });
-            ph.grid.add(chip, 96);
+            ph.grid.add(chip, 112);
 
             String thumb = it.optString("thumbnail", "");
             if (!thumb.isEmpty() && !"null".equals(thumb) && cams != null) {
-                cams.loadUrl(thumb, dp(200), new CameraLoader.Target() {
-                    @Override public void onImage(Bitmap bmp) { logo.setImageBitmap(bmp); }
+                cams.loadUrl(thumb, dp(92), new CameraLoader.Target() {
+                    @Override public void onImage(Bitmap bmp) {
+                        logo.setImageBitmap(bmp);
+                        radio.setVisibility(View.INVISIBLE);
+                    }
                 });
             }
         }
         ph.grid.finish();
     }
 
-    /** Posición de un título en el orden preferido (coincidencia parcial), o al final. */
+    /**
+     * Posición de un título en el orden preferido, o al final. Compara palabras
+     * completas ("La X" no coincide con "Relax") e ignora números al inicio ("1. La X").
+     */
     private static int rank(List<String> order, String title) {
-        String t = norm(title);
-        // Primero por inicio del nombre ("lax" no debe coincidir con "Relax")
+        String words = " " + normWords(title).replaceAll("^[0-9 ]+", "") + " ";
+        String joined = words.replace(" ", "");
         for (int i = 0; i < order.size(); i++) {
-            if (t.startsWith(order.get(i))) return i;
+            String key = order.get(i);
+            if (joined.startsWith(key)) return i;
         }
         for (int i = 0; i < order.size(); i++) {
-            if (order.get(i).length() >= 5 && t.contains(order.get(i))) return i;
+            String key = order.get(i);
+            if (words.contains(" " + keyWords.get(key) + " ")) return i;
         }
         return order.size();
     }
 
+    /** Palabras de cada clave del orden ("lax" → "la x"). */
+    private static final Map<String, String> keyWords = new HashMap<>();
+
+    static String normWords(String s) {
+        String n = java.text.Normalizer.normalize(s.toLowerCase(), java.text.Normalizer.Form.NFD);
+        n = n.replaceAll("\\p{M}", "");
+        return n.replaceAll("[^a-z0-9]+", " ").trim();
+    }
+
     /** Minúsculas, sin tildes ni espacios: "La X Más Música" → "laxmasmusica". */
     static String norm(String s) {
-        String n = java.text.Normalizer.normalize(s.toLowerCase(), java.text.Normalizer.Form.NFD);
-        return n.replaceAll("[^a-z0-9]", "");
+        return normWords(s).replace(" ", "");
     }
 
     private static class ScaleBack implements Runnable {
@@ -1338,7 +1360,9 @@ public class MainActivity extends Activity implements HaClient.Listener {
         private View buildMedia() {
             FrameLayout f = new FrameLayout(MainActivity.this);
             artView = new ImageView(MainActivity.this);
-            artView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            // Imagen completa, ajustada a la altura y pegada a la derecha (sin zoom)
+            artView.setScaleType(ImageView.ScaleType.FIT_END);
+            artView.setAdjustViewBounds(false);
             f.addView(artView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             artFade = new View(MainActivity.this);
@@ -1504,7 +1528,13 @@ public class MainActivity extends Activity implements HaClient.Listener {
                 bindMedia(st, active);
                 return;
             }
-            bg.setColor(alert ? TILE_ALERT : active ? TILE_ON : TILE_OFF);
+            if (item.highlight) {
+                // Destacada: marco azul claro siempre; encendida en turquesa
+                bg.setColor(active ? Color.parseColor("#4DD0E1") : Color.parseColor("#17323A"));
+                bg.setStroke(dp(3), Color.parseColor("#4DD0E1"));
+            } else {
+                bg.setColor(alert ? TILE_ALERT : active ? TILE_ON : TILE_OFF);
+            }
             if (kind == LAMP) {
                 lamp.setOn(active);
             } else {
@@ -1512,7 +1542,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
             }
             state.setText(EntityUi.stateText(eid, st));
             name.setTextColor(active ? Color.parseColor("#1A1A1A") : TEXT);
-            state.setTextColor(active ? Color.parseColor("#3A2A0A") : TEXT_DIM);
+            state.setTextColor(active ? Color.parseColor("#3A2A0A")
+                    : item.highlight ? Color.parseColor("#80DEEA") : TEXT_DIM);
         }
 
         private void bindMedia(JSONObject st, boolean active) {

@@ -16,7 +16,7 @@ public class IconView extends View {
 
     // Controles de música
     public static final int PLAY = 1, PAUSE = 2, PREV = 3, NEXT = 4,
-            VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8;
+            VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8, RADIO = 9;
     // Luces
     public static final int LAMP = 0, CHANDELIER = 20, FLUSH = 21, GLOBE = 22, TABLE = 23,
             DESK = 24, WALL = 25, LANTERN = 26, STAIRS = 27, RECESSED = 28, PATH = 29,
@@ -97,6 +97,7 @@ public class IconView extends View {
             case VOL_DOWN: drawSpeaker(c, 1); break;
             case VOL_UP: drawSpeaker(c, 2); break;
             case POWER: drawPower(c); break;
+            case RADIO: drawRadio(c); break;
             default: drawLight(c); break;
         }
         c.restore();
@@ -305,28 +306,35 @@ public class IconView extends View {
                 break;
             }
             case STAIRS: {
+                // Escalones macizos con pasamanos; encendida: tira LED bajo cada huella
+                float[][] steps = {{6, 78, 30, 96}, {30, 60, 54, 96}, {54, 42, 78, 96}, {78, 24, 96, 96}};
                 if (on) {
-                    float[][] lights = {{24, 74}, {44, 58}, {64, 42}};
-                    for (float[] p : lights) glow(c, p[0], p[1], 14);
+                    for (float[] st : steps) {
+                        fill.setShader(new android.graphics.LinearGradient(0, st[1], 0, st[1] + 14,
+                                Color.argb(220, 255, 236, 150), Color.argb(0, 255, 236, 150),
+                                Shader.TileMode.CLAMP));
+                        rect.set(st[0], st[1], st[2], st[1] + 14);
+                        c.drawRect(rect, fill);
+                    }
+                    fill.setShader(null);
                 }
-                stroke.setStrokeWidth(6);
-                path.reset();
-                path.moveTo(8, 92);
-                path.lineTo(8, 80);
-                path.lineTo(28, 80);
-                path.lineTo(28, 64);
-                path.lineTo(48, 64);
-                path.lineTo(48, 48);
-                path.lineTo(68, 48);
-                path.lineTo(68, 32);
-                path.lineTo(88, 32);
-                path.lineTo(88, 92);
-                c.drawPath(path, stroke);
+                fill.setColor(b);
+                for (float[] st : steps) {
+                    rect.set(st[0] + 1, st[1] + 4, st[2] - 1, st[3]);
+                    c.drawRect(rect, fill);
+                }
+                // Borde LED de cada escalón
                 fill.setColor(on ? BULB_ON : BULB_OFF);
-                c.drawCircle(18, 74, 3.5f, fill);
-                c.drawCircle(38, 58, 3.5f, fill);
-                c.drawCircle(58, 42, 3.5f, fill);
-                c.drawCircle(78, 26, 3.5f, fill);
+                for (float[] st : steps) {
+                    rect.set(st[0] + 1, st[1], st[2] - 1, st[1] + 4);
+                    c.drawRoundRect(rect, 2, 2, fill);
+                }
+                // Pasamanos con postes
+                stroke.setColor(b);
+                stroke.setStrokeWidth(4);
+                c.drawLine(10, 52, 90, 4, stroke);
+                c.drawLine(18, 78, 18, 47, stroke);
+                c.drawLine(66, 42, 66, 18, stroke);
                 break;
             }
             case RECESSED: {
@@ -493,6 +501,25 @@ public class IconView extends View {
             rect.set(42, 20, 90, 80);
             c.drawArc(rect, -50, 100, false, stroke);
         }
+    }
+
+    /** Radio con antena, parlante y dial. */
+    private void drawRadio(Canvas c) {
+        stroke.setStrokeWidth(4);
+        c.drawLine(30, 34, 70, 10, stroke);
+        fill.setColor(color);
+        c.drawCircle(70, 10, 4, fill);
+        stroke.setStrokeWidth(5);
+        rect.set(10, 34, 90, 86);
+        c.drawRoundRect(rect, 10, 10, stroke);
+        // Parlante
+        c.drawCircle(34, 60, 13, stroke);
+        c.drawCircle(34, 60, 4, fill);
+        // Dial y botones
+        rect.set(56, 46, 80, 56);
+        c.drawRoundRect(rect, 2, 2, stroke);
+        c.drawCircle(62, 72, 4, fill);
+        c.drawCircle(76, 72, 4, fill);
     }
 
     private void drawPower(Canvas c) {

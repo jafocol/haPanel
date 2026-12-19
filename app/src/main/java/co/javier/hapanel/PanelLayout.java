@@ -18,6 +18,7 @@ public final class PanelLayout {
         public final String customName; // puede ser null
         public final String icon;       // p. ej. "lampara"; puede ser null
         public int span = 0;            // columnas que ocupa (0 = automático)
+        public boolean highlight = false; // "| destacado": marco y color propios
         /** "chart" o "frigate" para elementos especiales; null para entidades. */
         public final String special;
         /** Texto después de "chart:" o "frigate:". */
@@ -110,9 +111,14 @@ public final class PanelLayout {
                 String main = opts[0].trim();
                 String icon = null;
                 int span = 0;
+                boolean highlight = false;
                 for (int k = 1; k < opts.length; k++) {
                     String o = opts[k].trim().toLowerCase();
                     if (o.isEmpty()) continue;
+                    if (o.equals("destacado") || o.equals("marco")) {
+                        highlight = true;
+                        continue;
+                    }
                     try {
                         span = Integer.parseInt(o);
                     } catch (NumberFormatException e) {
@@ -130,6 +136,7 @@ public final class PanelLayout {
                 if (id.indexOf('.') <= 0 || id.contains(" ")) continue;
                 parsed = new Item(id, name, icon);
                 parsed.span = span;
+                parsed.highlight = highlight;
             }
             if (tab == null) {
                 tab = new Tab("Inicio");

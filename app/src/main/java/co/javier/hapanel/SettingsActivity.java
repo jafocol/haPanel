@@ -91,6 +91,15 @@ public class SettingsActivity extends Activity {
         });
         box.addView(done);
 
+        TextView version = new TextView(this);
+        String v = "?";
+        try {
+            v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) { }
+        version.setText("HA Panel versión " + v);
+        version.setPadding(0, dp(20), 0, 0);
+        box.addView(version);
+
         url.setText(Prefs.url(this));
         token.setText(Prefs.token(this));
         columns.setText(String.valueOf(Prefs.columns(this)));
