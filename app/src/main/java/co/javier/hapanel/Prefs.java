@@ -49,6 +49,14 @@ public final class Prefs {
                 .apply();
     }
 
+    public static String get(Context c, String key, String def) {
+        return sp(c).getString(key, def);
+    }
+
+    public static void put(Context c, String key, String value) {
+        sp(c).edit().putString(key, value).apply();
+    }
+
     public static boolean isConfigured(Context c) {
         return !url(c).isEmpty() && !token(c).isEmpty();
     }

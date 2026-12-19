@@ -16,7 +16,7 @@ public class IconView extends View {
 
     // Controles de música
     public static final int PLAY = 1, PAUSE = 2, PREV = 3, NEXT = 4,
-            VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8, RADIO = 9;
+            VOL_DOWN = 5, VOL_UP = 6, POWER = 7, PLAY_PAUSE = 8, RADIO = 9, PLAYLIST = 10;
     // Luces
     public static final int LAMP = 0, CHANDELIER = 20, FLUSH = 21, GLOBE = 22, TABLE = 23,
             DESK = 24, WALL = 25, LANTERN = 26, STAIRS = 27, RECESSED = 28, PATH = 29,
@@ -98,6 +98,7 @@ public class IconView extends View {
             case VOL_UP: drawSpeaker(c, 2); break;
             case POWER: drawPower(c); break;
             case RADIO: drawRadio(c); break;
+            case PLAYLIST: drawPlaylist(c); break;
             default: drawLight(c); break;
         }
         c.restore();
@@ -501,6 +502,20 @@ public class IconView extends View {
             rect.set(42, 20, 90, 80);
             c.drawArc(rect, -50, 100, false, stroke);
         }
+    }
+
+    /** Lista de reproducción: renglones y una nota musical. */
+    private void drawPlaylist(Canvas c) {
+        stroke.setStrokeWidth(6);
+        c.drawLine(12, 22, 62, 22, stroke);
+        c.drawLine(12, 40, 62, 40, stroke);
+        c.drawLine(12, 58, 44, 58, stroke);
+        c.drawLine(12, 76, 44, 76, stroke);
+        fill.setColor(color);
+        c.drawCircle(66, 78, 11, fill);
+        stroke.setStrokeWidth(5);
+        c.drawLine(76, 78, 76, 32, stroke);
+        c.drawLine(76, 32, 90, 40, stroke);
     }
 
     /** Radio con antena, parlante y dial. */

@@ -45,7 +45,7 @@ public final class PanelLayout {
 
     static boolean isSpecialLine(String line) {
         return line.startsWith("chart:") || line.startsWith("frigate:")
-                || line.startsWith("presets:");
+                || line.startsWith("presets:") || line.startsWith("musica:");
     }
 
     public static final class Section {
