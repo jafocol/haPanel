@@ -353,11 +353,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
     protected void onResume() {
         super.onResume();
         goImmersive();
-        if (Prefs.keepScreenOn(this)) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        } else {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        }
+        updateKeepScreenOn(registerReceiver(powerReceiver,
+                new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)));
         handler.removeCallbacks(tick);
         tick.run();
 
@@ -382,9 +379,31 @@ public class MainActivity extends Activity implements HaClient.Listener {
         handler.postDelayed(cameraTick, 1500);
     }
 
+    /** Pantalla siempre encendida solo mientras carga (en batería se apaga normal). */
+    private final android.content.BroadcastReceiver powerReceiver =
+            new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c, Intent i) {
+                    updateKeepScreenOn(i);
+                }
+            };
+
+    private void updateKeepScreenOn(Intent battery) {
+        boolean plugged = battery != null
+                && battery.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        boolean keep = Prefs.keepScreenOn(this) && (plugged || !Prefs.onlyWhileCharging(this));
+        if (keep) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
+        try {
+            unregisterReceiver(powerReceiver);
+        } catch (IllegalArgumentException ignored) { }
         handler.removeCallbacks(tick);
         handler.removeCallbacks(cameraTick);
         if (cams != null) cams.cancelAll();

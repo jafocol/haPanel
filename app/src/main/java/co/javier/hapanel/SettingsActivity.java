@@ -17,7 +17,7 @@ import android.widget.Toast;
 public class SettingsActivity extends Activity {
 
     private EditText url, token, columns;
-    private CheckBox keepOn, boot;
+    private CheckBox keepOn, boot, charging;
 
     private int dp(float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
@@ -59,6 +59,10 @@ public class SettingsActivity extends Activity {
         keepOn = new CheckBox(this);
         keepOn.setText("Mantener la pantalla encendida");
         box.addView(keepOn);
+
+        charging = new CheckBox(this);
+        charging.setText("…solo mientras está cargando (en batería se apaga para ahorrar)");
+        box.addView(charging);
 
         boot = new CheckBox(this);
         boot.setText("Abrir automáticamente al encender la tablet");
@@ -104,6 +108,7 @@ public class SettingsActivity extends Activity {
         token.setText(Prefs.token(this));
         columns.setText(String.valueOf(Prefs.columns(this)));
         keepOn.setChecked(Prefs.keepScreenOn(this));
+        charging.setChecked(Prefs.onlyWhileCharging(this));
         boot.setChecked(Prefs.startOnBoot(this));
 
         setContentView(scroll);
@@ -134,6 +139,7 @@ public class SettingsActivity extends Activity {
         }
         if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
         Prefs.saveConnection(this, u, t, c, keepOn.isChecked(), boot.isChecked());
+        Prefs.setOnlyWhileCharging(this, charging.isChecked());
         return true;
     }
 

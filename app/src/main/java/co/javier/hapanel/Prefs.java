@@ -17,6 +17,10 @@ public final class Prefs {
     public static String token(Context c) { return sp(c).getString("token", ""); }
     public static int columns(Context c) { return sp(c).getInt("columns", 4); }
     public static boolean keepScreenOn(Context c) { return sp(c).getBoolean("keep_on", true); }
+    public static boolean onlyWhileCharging(Context c) { return sp(c).getBoolean("only_charging", true); }
+    public static void setOnlyWhileCharging(Context c, boolean v) {
+        sp(c).edit().putBoolean("only_charging", v).apply();
+    }
     public static boolean startOnBoot(Context c) { return sp(c).getBoolean("boot", true); }
 
     /** Diseño del panel en texto; si nunca se ha cambiado, el predeterminado. */
