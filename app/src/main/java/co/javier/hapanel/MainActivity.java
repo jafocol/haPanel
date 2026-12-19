@@ -1541,11 +1541,11 @@ public class MainActivity extends Activity implements HaClient.Listener {
 
     /** ¿El nombre de la emisora coincide con la etiqueta? ("La X" con "La X Más Música"). */
     private static boolean nameMatches(String label, String name) {
-        String l = norm(label), n = norm(name);
+        String l = norm(label);
         if (l.isEmpty()) return false;
-        if (n.startsWith(l)) return true;
+        // Palabras completas: "Jazz" no coincide con "Jazz24", "La X" sí con "La X Más Música"
         String lw = " " + normWords(label) + " ", nw = " " + normWords(name) + " ";
-        return l.length() >= 5 && nw.contains(lw);
+        return nw.startsWith(lw) || (l.length() >= 5 && nw.contains(lw));
     }
 
     /** Resuelve cada etiqueta de la cuadrícula a un elemento de MA (o pendiente de búsqueda). */
@@ -1559,17 +1559,17 @@ public class MainActivity extends Activity implements HaClient.Listener {
             JSONObject found = null;
             if (sk >= 0) {
                 for (JSONObject p : mh.playlistItems) {
-                    if (playlistSpecialKind(p) == sk) { found = p; break; }
+                    if (playlistSpecialKind(p) == sk && !used.contains(p)) { found = p; break; }
                 }
             }
             if (found == null) {
                 for (JSONObject r : mh.radioItems) {
-                    if (nameMatches(label, r.optString("name"))) { found = r; break; }
+                    if (!used.contains(r) && nameMatches(label, r.optString("name"))) { found = r; break; }
                 }
             }
             if (found == null) {
                 for (JSONObject p : mh.playlistItems) {
-                    if (nameMatches(label, p.optString("name"))) { found = p; break; }
+                    if (!used.contains(p) && nameMatches(label, p.optString("name"))) { found = p; break; }
                 }
             }
             if (found == null) found = mh.searched.get(label);
