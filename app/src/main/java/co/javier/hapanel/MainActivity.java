@@ -1227,8 +1227,9 @@ public class MainActivity extends Activity implements HaClient.Listener {
         Tile card;
         String selected;
         String playersSignature = "";
-        GridLayoutHelper radios, playlists;
+        GridLayoutHelper radios, playlists, quick;
         TextView radioStatus, listStatus;
+        View quickTitle;
         String entryId;
         long loadedAt = 0;
 
@@ -1263,7 +1264,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
             mh.order.add(k);
             keyWords.put(k, normWords(o));
         }
-        page.addView(sectionTitle("Reproductor"));
+        // Botones de reproductores (arriba, a todo el ancho)
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         mh.playersRow = new LinearLayout(this);
@@ -1271,31 +1272,50 @@ public class MainActivity extends Activity implements HaClient.Listener {
         hs.addView(mh.playersRow);
         page.addView(hs);
 
+        // Dos mitades: reproductor | accesos de Spotify + emisoras
+        LinearLayout halves = new LinearLayout(this);
+        halves.setOrientation(LinearLayout.HORIZONTAL);
+        page.addView(halves, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         mh.cardBox = new FrameLayout(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(290));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(330), 1f);
         lp.setMargins(dp(5), dp(8), dp(5), dp(5));
-        page.addView(mh.cardBox, lp);
+        halves.addView(mh.cardBox, lp);
+
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        halves.addView(right, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         float widthDp = getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density;
-        int cols = Math.max(3, (int) ((widthDp - 32) / 118));
+        int halfCols = Math.max(2, (int) ((widthDp / 2 - 24) / 112));
 
-        page.addView(sectionTitle("Emisoras"));
+        mh.quickTitle = sectionTitle("Spotify");
+        mh.quickTitle.setVisibility(View.GONE);
+        right.addView(mh.quickTitle);
+        LinearLayout qb = new LinearLayout(this);
+        qb.setOrientation(LinearLayout.VERTICAL);
+        right.addView(qb);
+        mh.quick = new GridLayoutHelper(qb, 3);
+
+        right.addView(sectionTitle("Emisoras"));
         mh.radioStatus = smallStatus("Cargando emisoras de Music Assistant…");
-        page.addView(mh.radioStatus);
+        right.addView(mh.radioStatus);
         LinearLayout rb = new LinearLayout(this);
         rb.setOrientation(LinearLayout.VERTICAL);
-        page.addView(rb);
-        mh.radios = new GridLayoutHelper(rb, cols);
+        right.addView(rb);
+        mh.radios = new GridLayoutHelper(rb, halfCols);
 
-        page.addView(sectionTitle("Mis listas"));
+        // Listas abajo, en renglones (dos columnas en horizontal)
+        page.addView(sectionTitle("Tu biblioteca"));
         mh.listStatus = smallStatus("Cargando listas…");
         page.addView(mh.listStatus);
         LinearLayout lb = new LinearLayout(this);
         lb.setOrientation(LinearLayout.VERTICAL);
         page.addView(lb);
-        mh.playlists = new GridLayoutHelper(lb, cols);
+        mh.playlists = new GridLayoutHelper(lb, widthDp > 700 ? 2 : 1);
 
         mh.selected = Prefs.get(this, "ma_player", null);
         musics.add(mh);
@@ -1446,7 +1466,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
             JSONObject data = new JSONObject();
             data.put("config_entry_id", mh.entryId);
             data.put("media_type", type);
-            data.put("limit", 60);
+            data.put("limit", "playlist".equals(type) ? 200 : 60);
             data.put("order_by", "name");
             JSONObject msg = new JSONObject();
             msg.put("type", "call_service");
@@ -1475,6 +1495,10 @@ public class MainActivity extends Activity implements HaClient.Listener {
 
     private void showLibrary(final MusicHolder mh, final String type, JSONArray items,
                              GridLayoutHelper grid, TextView status) {
+        if (!"radio".equals(type)) {
+            showPlaylists(mh, items);
+            return;
+        }
         grid.clear();
         boolean radio = "radio".equals(type);
         if (items.length() == 0) {
@@ -1528,6 +1552,207 @@ public class MainActivity extends Activity implements HaClient.Listener {
             grid.add(chip, 112);
         }
         grid.finish();
+    }
+
+    /** Accesos especiales: DJ, All favorite tracks, 500 random (en ese orden). -1 si no es uno. */
+    private static int quickRank(JSONObject it) {
+        String n = " " + normWords(it.optString("name")) + " ";
+        String uri = it.optString("uri").toLowerCase();
+        if (n.contains(" dj ") || uri.contains("37i9dqzf1eykqdzj48dyyq")) return 0;
+        if (n.contains("favorite tracks") || n.contains("canciones favoritas")
+                || uri.contains("all_favorite_tracks")) return 1;
+        if (n.contains("random") || n.contains("aleatori") || uri.contains("random_tracks")) return 2;
+        return -1;
+    }
+
+    private void showPlaylists(final MusicHolder mh, JSONArray items) {
+        mh.playlists.clear();
+        mh.quick.clear();
+        List<JSONObject> quick = new ArrayList<>();
+        List<JSONObject> rest = new ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject o = items.optJSONObject(i);
+            if (o == null || o.optString("uri").isEmpty()) continue;
+            if (quickRank(o) >= 0) quick.add(o);
+            else rest.add(o);
+        }
+        java.util.Collections.sort(quick, new java.util.Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                return quickRank(a) - quickRank(b);
+            }
+        });
+        // Favoritas primero, luego por nombre (como "Tu biblioteca")
+        java.util.Collections.sort(rest, new java.util.Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                boolean fa = a.optBoolean("favorite"), fb = b.optBoolean("favorite");
+                if (fa != fb) return fa ? -1 : 1;
+                return a.optString("name").compareToIgnoreCase(b.optString("name"));
+            }
+        });
+
+        mh.quickTitle.setVisibility(quick.isEmpty() ? View.GONE : View.VISIBLE);
+        int[] colors = {Color.parseColor("#1DB954"), Color.parseColor("#7E57C2"),
+                Color.parseColor("#F4511E")};
+        for (final JSONObject it : quick) {
+            int r = quickRank(it);
+            String label = r == 0 ? "DJ" : r == 1 ? "Favoritas" : "500 al azar";
+            View chip = quickButton(label, it.optString("name"), imageOf(it), colors[r],
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start();
+                            v.postDelayed(new ScaleBack(v), 140);
+                            playMusic(mh, it, false);
+                        }
+                    });
+            mh.quick.add(chip, 96);
+        }
+        mh.quick.finish();
+
+        if (rest.isEmpty()) {
+            mh.listStatus.setText(quick.isEmpty()
+                    ? "No hay listas: conecta Spotify en Music Assistant" : "");
+            return;
+        }
+        mh.listStatus.setText(rest.size() + " listas  ·  toca para reproducir  ·  mantén pulsado: mezcla infinita");
+        for (final JSONObject it : rest) {
+            final String name = it.optString("name");
+            View row = libraryRow(name, playlistSubtitle(it), imageOf(it));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    v.setAlpha(0.6f);
+                    v.animate().alpha(1f).setDuration(300).start();
+                    playMusic(mh, it, false);
+                }
+            });
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    playMusic(mh, it, true);
+                    android.widget.Toast.makeText(MainActivity.this,
+                            "Mezcla infinita a partir de " + name,
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+            });
+            mh.playlists.add(row, 76);
+        }
+        mh.playlists.finish();
+    }
+
+    private static String playlistSubtitle(JSONObject it) {
+        String uri = it.optString("uri");
+        String provider = uri.startsWith("spotify") ? "Spotify"
+                : uri.startsWith("builtin") || uri.startsWith("library") ? "Music Assistant"
+                : uri.contains("://") ? uri.substring(0, uri.indexOf("://")) : "";
+        String owner = it.optString("owner", "");
+        StringBuilder sb = new StringBuilder("Lista");
+        if (!owner.isEmpty() && !"null".equals(owner)) sb.append(" · ").append(owner);
+        else if (!provider.isEmpty()) sb.append(" · ").append(provider);
+        if (it.optBoolean("favorite")) sb.append("  ♥");
+        return sb.toString();
+    }
+
+    /** Renglón estilo "Tu biblioteca": portada cuadrada, nombre y subtítulo. */
+    private View libraryRow(String title, String subtitle, String imageUrl) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(6), dp(12), dp(6));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(12));
+        g.setColor(Color.parseColor("#181C21"));
+        row.setBackground(g);
+
+        FrameLayout box = new FrameLayout(this);
+        GradientDrawable ib = new GradientDrawable();
+        ib.setCornerRadius(dp(6));
+        ib.setColor(Color.parseColor("#2A3038"));
+        box.setBackground(ib);
+        box.setClipToOutline(true);
+        final IconView icon = new IconView(this, IconView.PLAYLIST);
+        icon.setColor(TEXT_DIM);
+        int p = dp(12);
+        icon.setPadding(p, p, p, p);
+        box.addView(icon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        box.addView(img, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        row.addView(box, new LinearLayout.LayoutParams(dp(60), dp(60)));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(14), 0, 0, 0);
+        TextView t1 = new TextView(this);
+        t1.setText(title);
+        t1.setTextColor(TEXT);
+        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setSingleLine(true);
+        t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView t2 = new TextView(this);
+        t2.setText(subtitle);
+        t2.setTextColor(TEXT_DIM);
+        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t2.setSingleLine(true);
+        texts.addView(t1);
+        texts.addView(t2);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (imageUrl != null && cams != null) {
+            cams.loadUrl(imageUrl, dp(120), new CameraLoader.Target() {
+                @Override public void onImage(Bitmap bmp) {
+                    img.setImageBitmap(bmp);
+                    icon.setVisibility(View.INVISIBLE);
+                }
+            });
+        }
+        return row;
+    }
+
+    /** Botón grande de acceso rápido (DJ, Favoritas, 500 al azar). */
+    private View quickButton(String label, String sub, String imageUrl, int color,
+                             View.OnClickListener onClick) {
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{color, Color.argb(255, Color.red(color) / 4, Color.green(color) / 4,
+                        Color.blue(color) / 4)});
+        g.setCornerRadius(dp(16));
+        f.setBackground(g);
+        f.setClipToOutline(true);
+        final ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        img.setAlpha(0.35f);
+        f.addView(img, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setGravity(Gravity.CENTER);
+        TextView t1 = new TextView(this);
+        t1.setText(label);
+        t1.setTextColor(Color.WHITE);
+        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setGravity(Gravity.CENTER);
+        TextView t2 = new TextView(this);
+        t2.setText(sub);
+        t2.setTextColor(Color.parseColor("#E0FFFFFF"));
+        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t2.setGravity(Gravity.CENTER);
+        t2.setMaxLines(1);
+        t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(t1);
+        texts.addView(t2);
+        f.addView(texts, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        f.setOnClickListener(onClick);
+        if (imageUrl != null && cams != null) {
+            cams.loadUrl(imageUrl, dp(140), new CameraLoader.Target() {
+                @Override public void onImage(Bitmap bmp) { img.setImageBitmap(bmp); }
+            });
+        }
+        return f;
     }
 
     /** La imagen de un elemento de la biblioteca puede venir como texto o como objeto. */
