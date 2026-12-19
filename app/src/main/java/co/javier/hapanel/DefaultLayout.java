@@ -17,7 +17,7 @@ public final class DefaultLayout {
     public static final String URL = "http://192.168.1.8:8123";
 
     /** Título del encabezado. */
-    public static final String PLACE = "Fiba y Quye";
+    public static final String PLACE = "Quye";
 
     public static final String TEXT =
             "# 💡 Luces | 6\n"
@@ -43,7 +43,8 @@ public final class DefaultLayout {
             + "switch.3lu_wifikai_guan_t_interruptor_1 = Comedor | techo\n"
             + "\n"
             + "# 🎵 Música\n"
-            + "musica: La X, Vibra, Jazz24, Radio Swiss Jazz\n"
+            + "musica: 500 al azar, La X, Vibra, Jazz24, Jazz, Vallenato, Rock 90, Rock en español, Favoritas"
+            + " | ocultar: fiba, 519c6c\n"
             + "\n"
             + "# 📷 Frigate\n"
             + "## Cámaras\n"

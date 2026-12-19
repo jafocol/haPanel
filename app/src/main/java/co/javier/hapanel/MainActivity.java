@@ -1218,19 +1218,27 @@ public class MainActivity extends Activity implements HaClient.Listener {
 
     // ---------------------------------------------------------------- Music Assistant
 
-    /** Pestaña de música con Music Assistant: reproductor elegido, emisoras y listas. */
+    /**
+     * Pestaña de música con Music Assistant.
+     * Diseño: "musica: 500 al azar, La X, Vibra, Jazz24, Jazz, Vallenato | ocultar: fiba"
+     *  - lista de accesos (3 filas al lado del reproductor): especiales (500 al azar,
+     *    Favoritas, DJ), emisoras de MA por nombre, o géneros (se busca una lista en Spotify)
+     *  - "ocultar:" partes del nombre o del entity_id de reproductores que no se muestran
+     */
     private class MusicHolder {
         final int tab;
-        final List<String> order = new ArrayList<>();
-        LinearLayout playersRow;
+        final List<String> quickLabels = new ArrayList<>();
+        final List<String> hide = new ArrayList<>();
+        LinearLayout playersRow, strip, quickBox;
         FrameLayout cardBox;
         Tile card;
         String selected;
         String playersSignature = "";
-        GridLayoutHelper radios, playlists, quick;
-        TextView radioStatus, listStatus;
-        View quickTitle;
+        GridLayoutHelper playlists;
+        TextView listStatus, stripTitle;
         String entryId;
+        List<JSONObject> radioItems, playlistItems;
+        final Map<String, JSONObject> searched = new HashMap<>();
         long loadedAt = 0;
 
         MusicHolder(int tab) { this.tab = tab; }
@@ -1256,15 +1264,24 @@ public class MainActivity extends Activity implements HaClient.Listener {
         return st;
     }
 
+    private static final int MUSIC_CARD_DP = 330;
+
     private void addMusic(LinearLayout page, PanelLayout.Item item, int tab) {
         MusicHolder mh = new MusicHolder(tab);
-        for (String o : item.args.split(",")) {
-            String k = norm(o);
-            if (k.isEmpty()) continue;
-            mh.order.add(k);
-            keyWords.put(k, normWords(o));
+        for (String part : item.args.split("\\|")) {
+            String pt = part.trim();
+            if (pt.toLowerCase().startsWith("ocultar:")) {
+                for (String h : pt.substring(8).split(",")) {
+                    String k = norm(h);
+                    if (!k.isEmpty()) mh.hide.add(k);
+                }
+            } else {
+                for (String o : pt.split(",")) {
+                    if (!o.trim().isEmpty()) mh.quickLabels.add(o.trim());
+                }
+            }
         }
-        // Botones de reproductores (arriba, a todo el ancho)
+        // Botones de reproductores
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         mh.playersRow = new LinearLayout(this);
@@ -1272,43 +1289,35 @@ public class MainActivity extends Activity implements HaClient.Listener {
         hs.addView(mh.playersRow);
         page.addView(hs);
 
-        // Dos mitades: reproductor | accesos de Spotify + emisoras
+        // Reproductor | cuadrícula de 3 filas
         LinearLayout halves = new LinearLayout(this);
         halves.setOrientation(LinearLayout.HORIZONTAL);
         page.addView(halves, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
         mh.cardBox = new FrameLayout(this);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(330), 1f);
-        lp.setMargins(dp(5), dp(8), dp(5), dp(5));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(MUSIC_CARD_DP), 1f);
+        lp.setMargins(dp(5), dp(5), dp(5), dp(5));
         halves.addView(mh.cardBox, lp);
+        mh.quickBox = new LinearLayout(this);
+        mh.quickBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(0, dp(MUSIC_CARD_DP + 10), 1f);
+        halves.addView(mh.quickBox, qlp);
+        mh.quickBox.addView(smallStatus("Cargando…"));
 
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        halves.addView(right, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Tira con las demás emisoras
+        mh.stripTitle = sectionTitle("Más emisoras");
+        mh.stripTitle.setVisibility(View.GONE);
+        page.addView(mh.stripTitle);
+        android.widget.HorizontalScrollView ss = new android.widget.HorizontalScrollView(this);
+        ss.setHorizontalScrollBarEnabled(false);
+        mh.strip = new LinearLayout(this);
+        mh.strip.setOrientation(LinearLayout.HORIZONTAL);
+        ss.addView(mh.strip);
+        page.addView(ss);
 
+        // Biblioteca en renglones
         float widthDp = getResources().getDisplayMetrics().widthPixels
                 / getResources().getDisplayMetrics().density;
-        int halfCols = Math.max(2, (int) ((widthDp / 2 - 24) / 112));
-
-        mh.quickTitle = sectionTitle("Spotify");
-        mh.quickTitle.setVisibility(View.GONE);
-        right.addView(mh.quickTitle);
-        LinearLayout qb = new LinearLayout(this);
-        qb.setOrientation(LinearLayout.VERTICAL);
-        right.addView(qb);
-        mh.quick = new GridLayoutHelper(qb, 3);
-
-        right.addView(sectionTitle("Emisoras"));
-        mh.radioStatus = smallStatus("Cargando emisoras de Music Assistant…");
-        right.addView(mh.radioStatus);
-        LinearLayout rb = new LinearLayout(this);
-        rb.setOrientation(LinearLayout.VERTICAL);
-        right.addView(rb);
-        mh.radios = new GridLayoutHelper(rb, halfCols);
-
-        // Listas abajo, en renglones (dos columnas en horizontal)
         page.addView(sectionTitle("Tu biblioteca"));
         mh.listStatus = smallStatus("Cargando listas…");
         page.addView(mh.listStatus);
@@ -1322,17 +1331,25 @@ public class MainActivity extends Activity implements HaClient.Listener {
         refreshMusicPlayers(mh);
     }
 
-    /** Reproductores de Music Assistant: los que tienen el atributo mass_player_type. */
-    private List<String> musicAssistantPlayers() {
+    /** Reproductores de Music Assistant (atributo mass_player_type), sin los ocultos. */
+    private List<String> musicAssistantPlayers(MusicHolder mh) {
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, JSONObject> e : states.entrySet()) {
             if (!e.getKey().startsWith("media_player.")) continue;
             JSONObject a = e.getValue().optJSONObject("attributes");
-            if (a != null && a.has("mass_player_type")) out.add(e.getKey());
+            if (a == null || !a.has("mass_player_type")) continue;
+            String id = norm(e.getKey()), nm = norm(EntityUi.name(e.getKey(), e.getValue()));
+            boolean hidden = false;
+            for (String h : mh.hide) {
+                if (id.contains(h) || nm.contains(h)) {
+                    hidden = true;
+                    break;
+                }
+            }
+            if (!hidden) out.add(e.getKey());
         }
         java.util.Collections.sort(out, new java.util.Comparator<String>() {
             @Override public int compare(String a, String b) {
-                // El Yamaha primero; luego por nombre
                 boolean ya = a.contains("rx_v") || a.contains("yamaha");
                 boolean yb = b.contains("rx_v") || b.contains("yamaha");
                 if (ya != yb) return ya ? -1 : 1;
@@ -1344,7 +1361,7 @@ public class MainActivity extends Activity implements HaClient.Listener {
     }
 
     private void refreshMusicPlayers(final MusicHolder mh) {
-        List<String> players = musicAssistantPlayers();
+        List<String> players = musicAssistantPlayers(mh);
         String sig = players.toString();
         if (players.isEmpty()) {
             if (mh.cardBox.getChildCount() == 0) {
@@ -1357,9 +1374,10 @@ public class MainActivity extends Activity implements HaClient.Listener {
         if (!sig.equals(mh.playersSignature)) {
             mh.playersSignature = sig;
             mh.playersRow.removeAllViews();
+            // Con un solo reproductor no hace falta escoger
+            mh.playersRow.setVisibility(players.size() > 1 ? View.VISIBLE : View.GONE);
             for (final String eid : players) {
                 TextView chip = new TextView(this);
-                chip.setText(EntityUi.name(eid, states.get(eid)));
                 chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
                 chip.setTypeface(Typeface.DEFAULT_BOLD);
                 chip.setGravity(Gravity.CENTER);
@@ -1401,7 +1419,6 @@ public class MainActivity extends Activity implements HaClient.Listener {
         }
     }
 
-    /** Pone la tarjeta del reproductor elegido (la misma tarjeta grande de antes). */
     private void showMusicCard(MusicHolder mh) {
         if (mh.card != null) {
             List<Tile> list = tiles.get(mh.card.item.entityId);
@@ -1422,7 +1439,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
         t.bind(states.get(mh.selected));
     }
 
-    /** Pide a Music Assistant (por HA) las emisoras y las listas de la biblioteca. */
+    // ---- carga de la biblioteca
+
     private void loadMusicLibrary(final MusicHolder mh) {
         if (ha == null || !ha.isReady()) return;
         mh.loadedAt = System.currentTimeMillis();
@@ -1443,12 +1461,12 @@ public class MainActivity extends Activity implements HaClient.Listener {
                                 }
                             }
                             if (mh.entryId == null) mh.entryId = arr.optJSONObject(0).optString("entry_id");
-                            fetchLibrary(mh, "radio", mh.radios, mh.radioStatus);
-                            fetchLibrary(mh, "playlist", mh.playlists, mh.listStatus);
+                            fetchLibrary(mh, "radio");
+                            fetchLibrary(mh, "playlist");
                         } else {
-                            mh.radioStatus.setText("No encontré la integración de Music Assistant en HA"
-                                    + (error != null ? ": " + error : ""));
-                            mh.listStatus.setText("");
+                            mh.quickBox.removeAllViews();
+                            mh.quickBox.addView(smallStatus("No encontré la integración de Music Assistant en HA"
+                                    + (error != null ? ": " + error : "")));
                             mh.loadedAt = 0;
                         }
                     }
@@ -1456,17 +1474,16 @@ public class MainActivity extends Activity implements HaClient.Listener {
             } catch (JSONException ignored) { }
             return;
         }
-        fetchLibrary(mh, "radio", mh.radios, mh.radioStatus);
-        fetchLibrary(mh, "playlist", mh.playlists, mh.listStatus);
+        fetchLibrary(mh, "radio");
+        fetchLibrary(mh, "playlist");
     }
 
-    private void fetchLibrary(final MusicHolder mh, final String type, final GridLayoutHelper grid,
-                              final TextView status) {
+    private void fetchLibrary(final MusicHolder mh, final String type) {
         try {
             JSONObject data = new JSONObject();
             data.put("config_entry_id", mh.entryId);
             data.put("media_type", type);
-            data.put("limit", "playlist".equals(type) ? 200 : 60);
+            data.put("limit", "playlist".equals(type) ? 200 : 100);
             data.put("order_by", "name");
             JSONObject msg = new JSONObject();
             msg.put("type", "call_service");
@@ -1481,107 +1498,251 @@ public class MainActivity extends Activity implements HaClient.Listener {
                         JSONObject resp = ((JSONObject) result).optJSONObject("response");
                         if (resp != null) items = resp.optJSONArray("items");
                     }
-                    if (items == null) {
-                        status.setText("Music Assistant no respondió"
-                                + (error != null ? ": " + error : ""));
+                    List<JSONObject> list = new ArrayList<>();
+                    if (items != null) {
+                        for (int i = 0; i < items.length(); i++) {
+                            JSONObject o = items.optJSONObject(i);
+                            if (o != null && !o.optString("uri").isEmpty()) list.add(o);
+                        }
+                    } else {
                         mh.loadedAt = 0;
-                        return;
+                        if (error != null) mh.listStatus.setText("Music Assistant: " + error);
                     }
-                    showLibrary(mh, type, items, grid, status);
+                    if ("radio".equals(type)) mh.radioItems = list;
+                    else mh.playlistItems = list;
+                    renderMusic(mh);
                 }
             });
         } catch (JSONException ignored) { }
     }
 
-    private void showLibrary(final MusicHolder mh, final String type, JSONArray items,
-                             GridLayoutHelper grid, TextView status) {
-        if (!"radio".equals(type)) {
-            showPlaylists(mh, items);
-            return;
+    // ---- accesos de la cuadrícula
+
+    /** Especiales: 0 DJ, 1 Favoritas, 2 500 al azar; -1 si no es especial. */
+    private static int specialKind(String text) {
+        String n = " " + normWords(text) + " ";
+        if (n.contains(" dj ")) return 0;
+        if (n.contains("favorit")) return 1;
+        if (n.contains("azar") || n.contains("random") || n.contains(" 500 ")) return 2;
+        return -1;
+    }
+
+    private static int playlistSpecialKind(JSONObject it) {
+        String uri = it.optString("uri").toLowerCase();
+        if (uri.contains("37i9dqzf1eykqdzj48dyyq")) return 0;
+        if (uri.contains("all_favorite_tracks")) return 1;
+        if (uri.contains("random_tracks")) return 2;
+        int k = specialKind(it.optString("name"));
+        // "Favoritas" solo si el nombre es de canciones favoritas
+        if (k == 1 && !normWords(it.optString("name")).contains("track")
+                && !normWords(it.optString("name")).contains("cancion")) return -1;
+        return k;
+    }
+
+    /** ¿El nombre de la emisora coincide con la etiqueta? ("La X" con "La X Más Música"). */
+    private static boolean nameMatches(String label, String name) {
+        String l = norm(label), n = norm(name);
+        if (l.isEmpty()) return false;
+        if (n.startsWith(l)) return true;
+        String lw = " " + normWords(label) + " ", nw = " " + normWords(name) + " ";
+        return l.length() >= 5 && nw.contains(lw);
+    }
+
+    /** Resuelve cada etiqueta de la cuadrícula a un elemento de MA (o pendiente de búsqueda). */
+    private void renderMusic(final MusicHolder mh) {
+        if (mh.radioItems == null || mh.playlistItems == null) return;
+        final List<JSONObject> used = new ArrayList<>();
+        final JSONObject[] resolved = new JSONObject[mh.quickLabels.size()];
+        for (int i = 0; i < mh.quickLabels.size(); i++) {
+            String label = mh.quickLabels.get(i);
+            int sk = specialKind(label);
+            JSONObject found = null;
+            if (sk >= 0) {
+                for (JSONObject p : mh.playlistItems) {
+                    if (playlistSpecialKind(p) == sk) { found = p; break; }
+                }
+            }
+            if (found == null) {
+                for (JSONObject r : mh.radioItems) {
+                    if (nameMatches(label, r.optString("name"))) { found = r; break; }
+                }
+            }
+            if (found == null) {
+                for (JSONObject p : mh.playlistItems) {
+                    if (nameMatches(label, p.optString("name"))) { found = p; break; }
+                }
+            }
+            if (found == null) found = mh.searched.get(label);
+            resolved[i] = found;
+            if (found != null) used.add(found);
         }
-        grid.clear();
-        boolean radio = "radio".equals(type);
-        if (items.length() == 0) {
-            status.setText(radio ? "No hay emisoras en la biblioteca de Music Assistant"
-                    : "No hay listas: conecta Spotify en Music Assistant");
-            return;
+        drawQuickGrid(mh, resolved);
+        // Géneros sin resultado aún: buscar una lista en Spotify
+        for (int i = 0; i < resolved.length; i++) {
+            if (resolved[i] == null && !mh.searched.containsKey(mh.quickLabels.get(i))) {
+                searchPlaylist(mh, mh.quickLabels.get(i));
+            }
         }
-        List<JSONObject> list = new ArrayList<>();
-        for (int i = 0; i < items.length(); i++) {
-            JSONObject o = items.optJSONObject(i);
-            if (o != null && !o.optString("uri").isEmpty()) list.add(o);
-        }
-        if (radio) {
-            // Primero las del orden preferido; luego favoritas; luego el resto por nombre
-            final List<String> order = mh.order;
-            java.util.Collections.sort(list, new java.util.Comparator<JSONObject>() {
-                @Override public int compare(JSONObject a, JSONObject b) {
-                    int ra = rank(order, a.optString("name")), rb = rank(order, b.optString("name"));
-                    if (ra != rb) return ra - rb;
-                    boolean fa = a.optBoolean("favorite"), fb = b.optBoolean("favorite");
-                    if (fa != fb) return fa ? -1 : 1;
-                    return a.optString("name").compareToIgnoreCase(b.optString("name"));
+        drawStrip(mh, used);
+        drawLibrary(mh, used);
+    }
+
+    private void searchPlaylist(final MusicHolder mh, final String label) {
+        mh.searched.put(label, null); // marca como en curso
+        try {
+            JSONObject data = new JSONObject();
+            data.put("config_entry_id", mh.entryId);
+            data.put("name", label);
+            JSONArray types = new JSONArray();
+            types.put("playlist");
+            data.put("media_type", types);
+            data.put("limit", 1);
+            JSONObject msg = new JSONObject();
+            msg.put("type", "call_service");
+            msg.put("domain", "music_assistant");
+            msg.put("service", "search");
+            msg.put("service_data", data);
+            msg.put("return_response", true);
+            ha.command(msg, new HaClient.ResultCallback() {
+                @Override public void onResult(boolean ok, Object result, String error) {
+                    if (!ok || !(result instanceof JSONObject)) return;
+                    JSONObject resp = ((JSONObject) result).optJSONObject("response");
+                    JSONArray pl = resp == null ? null : resp.optJSONArray("playlists");
+                    if (pl != null && pl.length() > 0 && pl.optJSONObject(0) != null) {
+                        mh.searched.put(label, pl.optJSONObject(0));
+                        renderMusic(mh);
+                    }
                 }
             });
-            status.setText("Toca una emisora para ponerla en el reproductor elegido");
-        } else {
-            status.setText("Toca: reproducir la lista  ·  Mantén pulsado: mezcla infinita (tipo DJ)");
+        } catch (JSONException ignored) { }
+    }
+
+    /** 3 filas exactas al lado del reproductor. */
+    private void drawQuickGrid(final MusicHolder mh, JSONObject[] resolved) {
+        mh.quickBox.removeAllViews();
+        int n = mh.quickLabels.size();
+        if (n == 0) return;
+        int rows = Math.min(3, n);
+        int cols = (int) Math.ceil(n / (double) rows);
+        int tileH = (MUSIC_CARD_DP + 10) / rows - 10;
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            mh.quickBox.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            for (int c = 0; c < cols; c++) {
+                int i = r * cols + c;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(tileH), 1f);
+                lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+                if (i >= n) {
+                    row.addView(new View(this), lp);
+                    continue;
+                }
+                final String label = mh.quickLabels.get(i);
+                final JSONObject it = resolved[i];
+                boolean radio = it != null && "radio".equals(it.optString("media_type"));
+                int sk = specialKind(label);
+                int color = sk == 2 ? Color.parseColor("#F4511E")
+                        : sk == 1 ? Color.parseColor("#7E57C2")
+                        : sk == 0 ? Color.parseColor("#1DB954")
+                        : radio ? Color.parseColor("#1E88E5") : Color.parseColor("#1DB954");
+                View tile = gridTile(label, it == null ? null : imageOf(it),
+                        radio ? IconView.RADIO : IconView.PLAYLIST, color,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start();
+                                v.postDelayed(new ScaleBack(v), 140);
+                                if (it != null) {
+                                    playMusic(mh, it, false);
+                                } else {
+                                    // Sin resultado: que Music Assistant busque la lista por nombre
+                                    playByName(mh, label);
+                                }
+                            }
+                        });
+                row.addView(tile, lp);
+            }
         }
-        for (final JSONObject it : list) {
-            final String name = it.optString("name");
-            String img = imageOf(it);
-            View chip = mediaChip(name, img, radio ? IconView.RADIO : IconView.PLAYLIST,
+    }
+
+    /** Cuadro de la cuadrícula: imagen de fondo y el nombre abajo. */
+    private View gridTile(String label, String imageUrl, int iconType, int color,
+                          View.OnClickListener onClick) {
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{color, Color.argb(255, Color.red(color) / 4, Color.green(color) / 4,
+                        Color.blue(color) / 4)});
+        g.setCornerRadius(dp(16));
+        f.setBackground(g);
+        f.setClipToOutline(true);
+        final IconView icon = new IconView(this, iconType);
+        icon.setColor(Color.parseColor("#CCFFFFFF"));
+        int p = dp(22);
+        icon.setPadding(p, dp(10), p, dp(30));
+        f.addView(icon, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        f.addView(img, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.parseColor("#E6000000"), Color.parseColor("#00000000"),
+                        Color.parseColor("#00000000")}));
+        f.addView(shade, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(dp(10), 0, dp(8), dp(8));
+        f.addView(t, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM));
+        f.setOnClickListener(onClick);
+        if (imageUrl != null && cams != null) {
+            cams.loadUrl(imageUrl, dp(160), new CameraLoader.Target() {
+                @Override public void onImage(Bitmap bmp) {
+                    img.setImageBitmap(bmp);
+                    icon.setVisibility(View.INVISIBLE);
+                }
+            });
+        }
+        return f;
+    }
+
+    /** Tira horizontal con las emisoras que no están en la cuadrícula. */
+    private void drawStrip(final MusicHolder mh, List<JSONObject> used) {
+        mh.strip.removeAllViews();
+        int count = 0;
+        for (final JSONObject r : mh.radioItems) {
+            if (used.contains(r)) continue;
+            View chip = mediaChip(r.optString("name"), imageOf(r), IconView.RADIO,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start();
                             v.postDelayed(new ScaleBack(v), 140);
-                            playMusic(mh, it, false);
+                            playMusic(mh, r, false);
                         }
                     });
-            if (!radio) {
-                chip.setOnLongClickListener(new View.OnLongClickListener() {
-                    @Override public boolean onLongClick(View v) {
-                        playMusic(mh, it, true);
-                        android.widget.Toast.makeText(MainActivity.this,
-                                "Mezcla infinita a partir de " + name,
-                                android.widget.Toast.LENGTH_SHORT).show();
-                        return true;
-                    }
-                });
-            }
-            grid.add(chip, 112);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(120), dp(112));
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            mh.strip.addView(chip, lp);
+            count++;
         }
-        grid.finish();
+        mh.stripTitle.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
     }
 
-    /** Accesos especiales: DJ, All favorite tracks, 500 random (en ese orden). -1 si no es uno. */
-    private static int quickRank(JSONObject it) {
-        String n = " " + normWords(it.optString("name")) + " ";
-        String uri = it.optString("uri").toLowerCase();
-        if (n.contains(" dj ") || uri.contains("37i9dqzf1eykqdzj48dyyq")) return 0;
-        if (n.contains("favorite tracks") || n.contains("canciones favoritas")
-                || uri.contains("all_favorite_tracks")) return 1;
-        if (n.contains("random") || n.contains("aleatori") || uri.contains("random_tracks")) return 2;
-        return -1;
-    }
-
-    private void showPlaylists(final MusicHolder mh, JSONArray items) {
+    /** "Tu biblioteca": listas en renglones (sin las que ya están en la cuadrícula). */
+    private void drawLibrary(final MusicHolder mh, List<JSONObject> used) {
         mh.playlists.clear();
-        mh.quick.clear();
-        List<JSONObject> quick = new ArrayList<>();
         List<JSONObject> rest = new ArrayList<>();
-        for (int i = 0; i < items.length(); i++) {
-            JSONObject o = items.optJSONObject(i);
-            if (o == null || o.optString("uri").isEmpty()) continue;
-            if (quickRank(o) >= 0) quick.add(o);
-            else rest.add(o);
+        for (JSONObject p : mh.playlistItems) {
+            if (!used.contains(p)) rest.add(p);
         }
-        java.util.Collections.sort(quick, new java.util.Comparator<JSONObject>() {
-            @Override public int compare(JSONObject a, JSONObject b) {
-                return quickRank(a) - quickRank(b);
-            }
-        });
-        // Favoritas primero, luego por nombre (como "Tu biblioteca")
         java.util.Collections.sort(rest, new java.util.Comparator<JSONObject>() {
             @Override public int compare(JSONObject a, JSONObject b) {
                 boolean fa = a.optBoolean("favorite"), fb = b.optBoolean("favorite");
@@ -1589,28 +1750,8 @@ public class MainActivity extends Activity implements HaClient.Listener {
                 return a.optString("name").compareToIgnoreCase(b.optString("name"));
             }
         });
-
-        mh.quickTitle.setVisibility(quick.isEmpty() ? View.GONE : View.VISIBLE);
-        int[] colors = {Color.parseColor("#1DB954"), Color.parseColor("#7E57C2"),
-                Color.parseColor("#F4511E")};
-        for (final JSONObject it : quick) {
-            int r = quickRank(it);
-            String label = r == 0 ? "DJ" : r == 1 ? "Favoritas" : "500 al azar";
-            View chip = quickButton(label, it.optString("name"), imageOf(it), colors[r],
-                    new View.OnClickListener() {
-                        @Override public void onClick(View v) {
-                            v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(80).start();
-                            v.postDelayed(new ScaleBack(v), 140);
-                            playMusic(mh, it, false);
-                        }
-                    });
-            mh.quick.add(chip, 96);
-        }
-        mh.quick.finish();
-
         if (rest.isEmpty()) {
-            mh.listStatus.setText(quick.isEmpty()
-                    ? "No hay listas: conecta Spotify en Music Assistant" : "");
+            mh.listStatus.setText("No hay listas: conecta Spotify en Music Assistant");
             return;
         }
         mh.listStatus.setText(rest.size() + " listas  ·  toca para reproducir  ·  mantén pulsado: mezcla infinita");
@@ -1711,48 +1852,16 @@ public class MainActivity extends Activity implements HaClient.Listener {
         return row;
     }
 
-    /** Botón grande de acceso rápido (DJ, Favoritas, 500 al azar). */
-    private View quickButton(String label, String sub, String imageUrl, int color,
-                             View.OnClickListener onClick) {
-        FrameLayout f = new FrameLayout(this);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{color, Color.argb(255, Color.red(color) / 4, Color.green(color) / 4,
-                        Color.blue(color) / 4)});
-        g.setCornerRadius(dp(16));
-        f.setBackground(g);
-        f.setClipToOutline(true);
-        final ImageView img = new ImageView(this);
-        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        img.setAlpha(0.35f);
-        f.addView(img, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout texts = new LinearLayout(this);
-        texts.setOrientation(LinearLayout.VERTICAL);
-        texts.setGravity(Gravity.CENTER);
-        TextView t1 = new TextView(this);
-        t1.setText(label);
-        t1.setTextColor(Color.WHITE);
-        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
-        t1.setGravity(Gravity.CENTER);
-        TextView t2 = new TextView(this);
-        t2.setText(sub);
-        t2.setTextColor(Color.parseColor("#E0FFFFFF"));
-        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        t2.setGravity(Gravity.CENTER);
-        t2.setMaxLines(1);
-        t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(t1);
-        texts.addView(t2);
-        f.addView(texts, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        f.setOnClickListener(onClick);
-        if (imageUrl != null && cams != null) {
-            cams.loadUrl(imageUrl, dp(140), new CameraLoader.Target() {
-                @Override public void onImage(Bitmap bmp) { img.setImageBitmap(bmp); }
-            });
-        }
-        return f;
+    /** Si no se encontró nada, Music Assistant busca y reproduce una lista con ese nombre. */
+    private void playByName(MusicHolder mh, String label) {
+        if (ha == null || mh.selected == null) return;
+        try {
+            JSONObject data = new JSONObject();
+            data.put("media_id", label);
+            data.put("media_type", "playlist");
+            data.put("enqueue", "replace");
+            ha.callService("music_assistant", "play_media", mh.selected, data);
+        } catch (JSONException ignored) { }
     }
 
     /** La imagen de un elemento de la biblioteca puede venir como texto o como objeto. */

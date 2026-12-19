@@ -11,8 +11,8 @@ android {
         // Android 5.0+ (la Galaxy Tab A SM-T280 trae Android 5.1.1)
         minSdk 21
         targetSdk 28
-        versionCode 7
-        versionName '1.7'
+        versionCode 8
+        versionName '1.8'
     }
 
     // Llave de firma fija: así cada versión nueva se instala encima de la anterior

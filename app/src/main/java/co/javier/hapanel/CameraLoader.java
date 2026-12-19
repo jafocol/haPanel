@@ -55,29 +55,66 @@ public class CameraLoader {
         return path.startsWith("http") ? path : base + path;
     }
 
-    /** Descarga cualquier imagen de HA (ruta "/api/..." o URL completa). */
-    public void loadUrl(String path, final int maxWidth, final Target target) {
-        String url = absolute(path);
-        // Evita que algún caché intermedio devuelva la misma imagen
-        url += (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
+    /** Servidor de Music Assistant (mismo equipo que HA, puerto 8095) para hacer de proxy. */
+    private String maBase() {
+        try {
+            java.net.URL u = new java.net.URL(base);
+            return "http://" + u.getHost() + ":8095";
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
+    /**
+     * Descarga cualquier imagen (ruta "/api/..." de HA o URL completa).
+     * Las https externas se piden primero al proxy de imágenes de Music Assistant, porque
+     * Android 5 no reconoce muchos certificados actuales; si falla, se intenta directo.
+     */
+    public void loadUrl(String path, final int maxWidth, final Target target) {
+        final String url = absolute(path);
+        String ma = maBase();
+        if (url.startsWith("https://") && ma != null) {
+            String proxied;
+            try {
+                proxied = ma + "/imageproxy?path=" + java.net.URLEncoder.encode(url, "UTF-8")
+                        + "&provider=builtin&size=" + Math.max(64, Math.min(512, maxWidth));
+            } catch (java.io.UnsupportedEncodingException e) {
+                proxied = null;
+            }
+            if (proxied != null) {
+                fetch(proxied, false, maxWidth, target, url);
+                return;
+            }
+        }
+        fetch(url, true, maxWidth, target, null);
+    }
+
+    private void fetch(String url, boolean auth, final int maxWidth, final Target target,
+                       final String fallback) {
+        if (url.startsWith(base)) {
+            // Evita que algún caché intermedio devuelva la misma imagen (cámaras)
+            url += (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis();
+        }
         Request req;
         try {
-            req = new Request.Builder()
-                    .url(url)
-                    .header("Authorization", "Bearer " + token)
-                    .build();
+            Request.Builder b = new Request.Builder().url(url);
+            if (auth) b.header("Authorization", "Bearer " + token);
+            req = b.build();
         } catch (IllegalArgumentException e) {
+            if (fallback != null) fetch(fallback, true, maxWidth, target, null);
             return;
         }
         http.newCall(req).enqueue(new Callback() {
-            @Override public void onFailure(Call call, IOException e) { }
+            @Override public void onFailure(Call call, IOException e) {
+                if (fallback != null) fetch(fallback, true, maxWidth, target, null);
+            }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
                 ResponseBody body = response.body();
                 if (!response.isSuccessful() || body == null) {
                     response.close();
+                    if (fallback != null) fetch(fallback, true, maxWidth, target, null);
                     return;
                 }
                 byte[] bytes = body.bytes();
@@ -91,7 +128,10 @@ public class CameraLoader {
                 o2.inSampleSize = sample;
                 o2.inPreferredConfig = Bitmap.Config.RGB_565;
                 final Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o2);
-                if (bmp == null) return;
+                if (bmp == null) {
+                    if (fallback != null) fetch(fallback, true, maxWidth, target, null);
+                    return;
+                }
                 main.post(new Runnable() {
                     @Override public void run() { target.onImage(bmp); }
                 });
